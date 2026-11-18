@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+
+import argparse
+
+eval_safe_globals = {"__builtins__": {}}
+
+
+def error(src: str, message: str, line_number: int = None) -> None:
+    if line_number is not None:
+        print(f"[{src}] Error at line {line_number}: {message}")
+    else:
+        print(f"[{src}] Error: {message}")
+    print("Cannot continue")
+    exit(1)
+
+
+def warning(src: str, message: str, line_number: int = None) -> None:
+    if line_number is not None:
+        print(f"[{src}] Warning at line {line_number}: {message}")
+    else:
+        print(f"[{src}] Warning: {message}")
+
+
+class Encoder:
+    def fits_u7(n):
+        return n <= 127 and n >= 0
+
+    def fits_i7(n):
+        return n >= -64 and n <= 63
+
+    def fits_u8(n):
+        return 0 <= n <= 255
+
+    def fits_i8(n):
+        return -128 <= n <= 127
+
+    def fits_u16(n):
+        return 0 <= n <= 65535
+
+    def fits_i16(n):
+        return -32768 <= n <= 32767
+
+    def fits_u32(n):
+        return 0 <= n <= 4294967295
+
+    def fits_i32(n):
+        return -2147483648 <= n <= 2147483647
+
+    def fits_u64(n):
+        return 0 <= n <= 18446744073709551615
+
+    def fits_i64(n):
+        return -9223372036854775808 <= n <= 9223372036854775807
+
+    def imm_width(n):
+        if Encoder.fits_i8(n) or Encoder.fits_u8(n):
+            return 1
+        elif Encoder.fits_i16(n) or Encoder.fits_u16(n):
+            return 2
+        elif Encoder.fits_i32(n) or Encoder.fits_u32(n):
+            return 4
+        elif Encoder.fits_i64(n) or Encoder.fits_u64(n):
+            return 8
+        else:
+            error("Encoder", f"Immediate {n} is out of range for any any integer type")
+
+    def encode_normal(mnemonic: str) -> list[int] | None:
+        match mnemonic:
+            case "nop":
+                return [0x00]
+            case "(RESERVED)":
+                return [0x01]
+            case "(RESERVED)":
+                return [0x02]
+            case "swwdsz":
+                return [0x03]
+            case "add":
+                return [0x04]
+            case "addo":
+                return [0x05]
+            case "sub":
+                return [0x06]
+            case "subo":
+                return [0x07]
+            case "mul":
+                return [0x08]
+            case "mulo":
+                return [0x09]
+            case "div":
+                return [0x0A]
+            case "divo":
+                return [0x0B]
+            case "cpy":
+                return [0x0C]
+            case "clrcmp":
+                return [0x0D]
+            case "cmpeq":
+                return [0x0E]
+            case "cmpneq":
+                return [0x0F]
+            case "cmpgr":
+                return [0x10]
+            case "cmpls":
+                return [0x11]
+            case "cmpgreq":
+                return [0x12]
+            case "cmplseq":
+                return [0x13]
+            case "cmpeq":
+                return [0x14]
+            case "cmpeq":
+                return [0x15]
+            case "b":
+                return [0x16]
+            case "beq":
+                return [0x17]
+            case "bneq":
+                return [0x18]
+            case "bgr":
+                return [0x19]
+            case "bls":
+                return [0x1A]
+            case "bgreq":
+                return [0x1B]
+            case "blseq":
+                return [0x1C]
+            case "and":
+                return [0x1D]
+            case "or":
+                return [0x1E]
+            case "xor":
+                return [0x1F]
+            case "neg":
+                return [0x20]
+            case "sll":
+                return [0x21]
+            case "srl":
+                return [0x22]
+            case "sra":
+                return [0x23]
+            case "push":
+                return [0x24]
+            case "pop":
+                return [0x25]
+            case "bl":
+                return [0x26]
+            case "swpl":
+                return [0x27]
+            case "swupl":
+                return [0x28]
+            case "ld8":
+                return [0x29]
+            case "ld16":
+                return [0x2A]
+            case "ld32":
+                return [0x2B]
+            case "ld64":
+                return [0x2C]
+            case "sext":
+                return [0x2D]
+            case "svrg":
+                return [0x2E]
+            case "xchgsel":
+                return [0x2F]
+            case "xchg":
+                return [0x30]
+            case "sis":
+                return [0x31]
+            case "out8":
+                return [0x32]
+            case "out16":
+                return [0x33]
+            case "out32":
+                return [0x34]
+            case "out64":
+                return [0x35]
+            case "in8":
+                return [0x36]
+            case "in16":
+                return [0x37]
+            case "in32":
+                return [0x38]
+            case "in64":
+                return [0x39]
+            case "inc":
+                return [0x3A]
+            case "dec":
+                return [0x3B]
+        return None
+
+    def is_normal(mnemonic: str) -> bool:
+        return Encoder.encode_normal(mnemonic) is not None
+
+    def encode_special(word_sz: int, arg_number: int, register: int = None, regwidth: int = None, immediate: int = None) -> list[int]:
+        if word_sz not in [32, 64]:
+            error("Encoder", "Word Size must be 32-bit or 64-bit")
+        if arg_number not in [0, 1]:
+            error("Encoder", f"sel.{arg_number} can only be sel.0/sel.1")
+
+        ret_val: list[int] = []
+
+        if word_sz == 32:
+            if register is not None and register > 63:
+                error("Encoder", "'register' field cannot be >63 in 32-bit mode")
+        else:
+            if register is not None and register > 31:
+                error("Encoder", "'register' field cannot be >31 in 64-bit mode")
+
+        if register is None and immediate is None:
+            error("Encoder", f"Atleast one field must be specified to be used in the RIMM byte in sel.{arg_number}")
+
+        opcode = 0xFC
+
+        if arg_number == 1:
+            opcode |= (1 << 1)
+
+        if immediate is not None:
+            opcode |= (1 << 0)
+
+        ret_val.append(opcode)
+
+        if register is not None:
+            regselect_byte = 0
+            regselect_byte |= register
+            width = 0
+            if word_sz == 64:
+                match regwidth:
+                    case 64:
+                        width = 0
+                    case 32:
+                        width = 1
+                    case 16:
+                        width = 2
+                    case 8:
+                        width = 3
+            elif word_sz == 32:
+                match regwidth:
+                    case 32:
+                        width = 0
+                    case 16:
+                        width = 1
+                    case 8:
+                        width = 2
+            regselect_byte |= (width << 6)
+            ret_val.append(regselect_byte)
+        elif immediate is not None:
+            immwidth_byte = 0
+            immediate_width = Encoder.imm_width(immediate)
+            unsigned_value = immediate & ((1 << 8*immediate_width) - 1)
+
+            if immediate < 0:
+                immwidth_byte |= (1 << 7)
+
+            immwidth_byte |= immediate_width
+
+            ret_val.append(immwidth_byte)
+
+            for b in list(bytearray(unsigned_value.to_bytes(immediate_width, byteorder="little", signed=False))):
+                ret_val.append(b)
+
+        return ret_val
+
+
+class Assembler:
+    class Label:
+        offset: int
+        name: str
+
+        def __init__(self, offset, name):
+            self.offset = offset
+            self.name = name
+
+        def __add__(self, x: int):
+            return Assembler.Label(self.offset + x, self.name)
+
+        def __sub__(self, x: int):
+            return Assembler.Label(self.offset - x, self.name)
+
+        def __repr__(self):
+            return f"Assembler.Label(offset=({self.offset}), name='{self.name}')"
+
+    code: str
+    code_lines: list[int]
+    ptr: int
+    active_label: str
+    output: dict[str, list[int]]
+    word_size: int
+
+    def _asm_off(self, label: str = None):
+        if label is None:
+            error("Assembler", "No arguments provided to pseudo-function 'off'")
+        return Assembler.Label(0, label)
+
+    def _asm_imm(self, imm=None):
+        if imm is None:
+            error("Assembler", "No arguments provided to pseudo-function 'imm'")
+        return imm
+
+    def clean_line(raw_line: str) -> str:
+        line = ""
+        for c in raw_line:
+            if c == ';':
+                break
+            line += c
+        return line.strip()
+
+    def assemble(self, code: str, lines: list[str]) -> dict[str, list[int]]:
+        self.code = code
+        self.ptr = 0
+        self.active_label = ""
+        self.output = {}
+        self.code_lines = lines
+        self.word_size = 0
+
+        register32_alias_map = {
+            "sp": 31,
+            "lr": 30,
+            'a0': 1,
+            'a1': 2,
+            'a2': 3,
+            'a3': 4,
+            'a4': 5,
+            'a5': 6,
+            'a6': 7,
+            'a7': 8,
+            'a8': 9,
+            'a9': 10,
+            'a10': 11,
+            'a11': 12,
+            'a12': 13,
+            'a13': 14,
+            'a14': 15,
+            'a15': 16,
+            'vret': 16,
+            's0': 17,
+            's1': 18,
+            's2': 19,
+            's3': 20,
+            's4': 21,
+            's5': 22,
+            's6': 23,
+            's7': 24,
+            's8': 25,
+            's9': 26,
+            's10': 27,
+            's11': 28,
+            's12': 29,
+            'sysid': 28,
+            'gp': 29,
+            's13': 32,
+            's14': 33,
+            's15': 34,
+            't0': 35,
+            't1': 36,
+            't2': 37,
+            't3': 38,
+            't4': 39,
+            't5': 40,
+            't6': 41,
+            't7': 42,
+            't8': 43,
+            't9': 44,
+            't10': 45,
+            't11': 46,
+            't12': 47,
+            't13': 48,
+            't14': 49,
+            't15': 50,
+        }
+
+        register64_alias_map = {
+            "sp": 31,
+            "lr": 30,
+            'a0': 1,
+            'a1': 2,
+            'a2': 3,
+            'a3': 4,
+            'a4': 5,
+            'a5': 6,
+            'a6': 7,
+            'a7': 8,
+            's0': 9,
+            's1': 10,
+            's2': 11,
+            's3': 12,
+            's4': 13,
+            's5': 14,
+            's6': 15,
+            's7': 16,
+            'vret': 8,
+            'gp': 29,
+            'sysid': 28,
+            't0': 17,
+            't1': 18,
+            't2': 19,
+            't3': 20,
+            't4': 21,
+            't5': 22,
+            't6': 23,
+            't7': 24,
+        }
+        # [int, int]: [reg, width]
+        def parse_register(reg) -> list[int, int]:
+            if reg.startswith('r'):
+                """
+                rwn, where:
+                w = width:
+                    b = 8,
+                    w = 16,
+                    d = 32,
+                    q = 64
+
+                    if cpu.wordsize = 32:
+                        no need for d suffix, q impossible
+                    elif cpu.word_size = 64:
+                        no need for q suffix
+                """
+                widths = {
+                    'b': 8,
+                    'w': 16,
+                    'd': 32,
+                    'q': 64
+                }
+                try:
+                    reg_number = int(reg[1:])
+                    return [reg_number, self.word_size]
+                except ValueError:
+                    # explicitly specified width
+                    reg_width = reg[1]
+                    reg_number = int(reg[2:])
+                    if reg_width not in widths:
+                        error("Assembler", f"Unrecognized register suffix: {reg_width}")
+                    return [reg_number, widths[reg_width]]
+            else:
+                if self.word_size == 32:
+                    return [register32_alias_map[reg], 32]
+                elif self.word_size == 64:
+                    return [register64_alias_map[reg], 64]
+
+        # Pass 1
+        for raw_line in self.code_lines:
+            line = Assembler.clean_line(raw_line)
+            if line == "":
+                continue
+            if line.startswith("@"):
+                line = line.lstrip('@')
+                parts = line.split('=')
+                key = parts[0]
+                if key == "WordSize":
+                    self.word_size = int(parts[1])
+                else:
+                    value_str = ""
+                    if len(parts) == 2:
+                        value_str = f" {parts[1]}"
+                    warning("Assembler", f"Unrecognized Directive: {key}{value_str}")
+                continue
+            if line.endswith(":"):
+                self.active_label = line[:-1]
+                continue
+            dat = []
+            if self.active_label not in self.output:
+                self.output[self.active_label] = []
+            if Encoder.is_normal(line):
+                dat = Encoder.encode_normal(line)
+            else:
+                if line.startswith("sel."):
+                    arg_number = int(line[4])
+                    parts = line.split(' ')
+                    if "(" in line and ")" in line:
+                        args = line[5:]
+                        args = args.replace("imm(", "self._asm_imm(").replace("off(", "self._asm_off(")
+                        label_inst: None
+                        try:
+                            label_inst = eval(args, eval_safe_globals, {
+                                "self": self
+                            })
+                        except NameError:
+                            error("Assembler", "Label name not parsable, use like off('LabelName')")
+                        dat = Encoder.encode_special(self.word_size, arg_number, immediate=0)
+                        dat[2] = label_inst
+                    else:
+                        # [int, int]: [reg, width]
+                        register: list[int, int] = parse_register(parts[1])
+                        if register[1] > self.word_size:
+                            error("Assembler", f"Register width {register[1]} bits is greater than Word Size {self.word_size} bits")
+                        dat = Encoder.encode_special(self.word_size, arg_number, register[0], register[1])
+                    # elif parts[1].startswith('r') or parts[1] in ["sp", "lr"]:
+                    #     register_number = None
+                    #     if parts[1].startswith('r'):
+                    #         register_number = int(parts[1][1:])
+                    #     else:
+                    #         register_number = {
+                    #             "sp": 31,
+                    #             "lr": 30,
+                    #         }[parts[1]]
+                    #     dat = Encoder.encode_special(self.word_size, arg_number, register_number)
+                else:
+                    error("Assembler", f"Unknown instruction: {line}")
+            for b in dat:
+                self.output[self.active_label].append(b)
+
+        offset_table = {}
+
+        accum = 0
+
+        for label, instructions in self.output.items():
+            offset_table[label] = accum
+            accum += len(instructions)
+
+        for _, instructions in self.output.items():
+            ptr = 0
+            while ptr < len(instructions):
+                byte = instructions[ptr]
+                if isinstance(byte, Assembler.Label):
+                    label: Assembler.Label = byte
+                    if label.name not in offset_table:
+                        error("Assembler", f"Label not found: {label.name}")
+                    label_dist = (offset_table[label.name] - ptr - 3 + label.offset)
+                    instructions[ptr] = label_dist
+                ptr += 1
+
+        # print(offset_table)
+
+        # ptr = 0
+        # for label, instructions in self.output.items():
+        #     for b in instructions:
+        #         if isinstance(b, str):
+        #             parts = b.split("|")
+        #             arg_number = int(parts[1])
+        #             distance = offset_table[parts[2]] - ptr
+        #             instructions[ptr:ptr] = Encoder.encode_special(self.word_size, arg_number, immediate=distance)
+        #         ptr += 1
+
+        return self.output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="SSR-ASM")
+    parser.add_argument("input", help="Input file")
+    parser.add_argument("-o", "--output", default="a.out", help="Output file")
+    parser.add_argument("-d", "--dump", default=False, action="store_true")
+
+    args = parser.parse_args()
+
+    assembler = Assembler()
+    file_content = ""
+    file_lines = []
+    with open(args.input, "r") as file:
+        file_content = file.read()
+        file.seek(0)
+        file_lines = file.readlines()
+        for i in range(0, len(file_lines)):
+            file_lines[i] = file_lines[i].strip()
+
+    output = assembler.assemble(file_content, file_lines)
+    raw_bytes: bytearray = bytearray()
+
+    for _, v in output.items():
+        for i in v:
+            raw_bytes.append(i & 0xFF)
+
+    with open("output.bin", "wb") as file:
+        file.write(bytes(raw_bytes))
+
+    print(f"Assembled into {len(raw_bytes)} bytes")
+
+    if args.dump:
+        s = ""
+        for b in list(raw_bytes):
+            s += f"{b:02X} "
+        print(s.rstrip())
+
+
+if __name__ == "__main__":
+    main()

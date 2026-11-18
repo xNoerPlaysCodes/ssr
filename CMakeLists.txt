@@ -1,0 +1,43 @@
+set(CMAKE_OSX_ARCHITECTURES arm64)
+set(CMAKE_OSX_SYSROOT macosx)
+cmake_minimum_required(VERSION 3.30)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(PROJECT_NAME ssr)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED TRUE)
+set(BINARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/bin)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${BINARY_OUTPUT_DIRECTORY})
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${BINARY_OUTPUT_DIRECTORY})
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${BINARY_OUTPUT_DIRECTORY})
+project(${PROJECT_NAME} CXX)
+# Set CMake Build Type
+set(CMAKE_BUILD_TYPE Debug)
+include(FetchContent)
+FetchContent_Declare(
+    spdlog
+    GIT_REPOSITORY https://github.com/gabime/spdlog.git
+    GIT_TAG v1.x
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(spdlog)
+find_package(fmt CONFIG REQUIRED)
+
+set(COMPILER_FLAGS -Wall -Wextra -Wpedantic 
+    -O0
+)
+set(INCLUDE_DIRS include)
+
+file(GLOB_RECURSE INSTRUCTION_SOURCES CONFIGURE_DEPENDS
+    src/instruction/*.cpp
+)
+
+add_executable(${PROJECT_NAME}
+    src/emulator/main.cpp
+)
+target_include_directories(${PROJECT_NAME} PRIVATE
+    ${INCLUDE_DIRS}
+)
+target_link_libraries(${PROJECT_NAME} PRIVATE spdlog::spdlog fmt::fmt)
+target_compile_options(${PROJECT_NAME} PRIVATE
+    ${COMPILER_FLAGS}
+)
