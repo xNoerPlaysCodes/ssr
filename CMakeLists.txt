@@ -19,7 +19,14 @@ FetchContent_Declare(
     GIT_TAG v1.x
     GIT_SHALLOW TRUE
 )
+FetchContent_Declare(
+    cli11
+    GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
+    GIT_TAG main
+    GIT_SHALLOW TRUE
+)
 FetchContent_MakeAvailable(spdlog)
+FetchContent_MakeAvailable(cli11)
 find_package(fmt CONFIG REQUIRED)
 
 set(COMPILER_FLAGS -Wall -Wextra -Wpedantic 
@@ -31,13 +38,14 @@ file(GLOB_RECURSE INSTRUCTION_SOURCES CONFIGURE_DEPENDS
     src/instruction/*.cpp
 )
 
-add_executable(${PROJECT_NAME}
+add_executable(${PROJECT_NAME}emu
     src/emulator/main.cpp
+    src/emulator/hardware/cpu.cpp
 )
-target_include_directories(${PROJECT_NAME} PRIVATE
+target_include_directories(${PROJECT_NAME}emu PRIVATE
     ${INCLUDE_DIRS}
 )
-target_link_libraries(${PROJECT_NAME} PRIVATE spdlog::spdlog fmt::fmt)
-target_compile_options(${PROJECT_NAME} PRIVATE
+target_link_libraries(${PROJECT_NAME}emu PRIVATE spdlog::spdlog fmt::fmt CLI11::CLI11)
+target_compile_options(${PROJECT_NAME}emu PRIVATE
     ${COMPILER_FLAGS}
 )

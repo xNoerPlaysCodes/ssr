@@ -2,6 +2,8 @@
 
 import argparse
 
+universal_counter = 0
+
 eval_safe_globals = {"__builtins__": {}}
 
 
@@ -21,13 +23,14 @@ def warning(src: str, message: str, line_number: int = None) -> None:
         print(f"[{src}] Warning: {message}")
 
 
+def try_int(v) -> int:
+    try:
+        return int(v)
+    except ValueError:
+        error("InputValidator", f"Failed to cast {v} to an integer equivalent")
+
+
 class Encoder:
-    def fits_u7(n):
-        return n <= 127 and n >= 0
-
-    def fits_i7(n):
-        return n >= -64 and n <= 63
-
     def fits_u8(n):
         return 0 <= n <= 255
 
@@ -285,6 +288,7 @@ class Assembler:
     active_label: str
     output: dict[str, list[int]]
     word_size: int
+    origin: int
 
     def _asm_off(self, label: str = None):
         if label is None:
@@ -295,6 +299,9 @@ class Assembler:
         if imm is None:
             error("Assembler", "No arguments provided to pseudo-function 'imm'")
         return imm
+
+    def _asm_abs(self, label: str = None):
+        error("Assembler", "Unimplemented: Absolute Addresses")
 
     def clean_line(raw_line: str) -> str:
         line = ""
@@ -307,10 +314,13 @@ class Assembler:
     def assemble(self, code: str, lines: list[str]) -> dict[str, list[int]]:
         self.code = code
         self.ptr = 0
-        self.active_label = ""
-        self.output = {}
+        self.active_label = "__SSRASM_NoLabelCode"
+        self.output = {
+            self.active_label: []
+        }
         self.code_lines = lines
         self.word_size = 0
+        self.origin = 0
 
         register32_alias_map = {
             "sp": 31,
@@ -399,21 +409,24 @@ class Assembler:
             't6': 23,
             't7': 24,
         }
+
         # [int, int]: [reg, width]
         def parse_register(reg) -> list[int, int]:
             if reg.startswith('r'):
                 """
-                rwn, where:
+                rnw, where:
                 w = width:
                     b = 8,
                     w = 16,
                     d = 32,
                     q = 64
+                r is constant, it'll be r always
+                n is register number
 
-                    if cpu.wordsize = 32:
-                        no need for d suffix, q impossible
-                    elif cpu.word_size = 64:
-                        no need for q suffix
+                if cpu.wordsize = 32:
+                    no need for d suffix, q impossible
+                elif cpu.word_size = 64:
+                    no need for q suffix
                 """
                 widths = {
                     'b': 8,
@@ -427,7 +440,7 @@ class Assembler:
                 except ValueError:
                     # explicitly specified width
                     reg_width = reg[1]
-                    reg_number = int(reg[2:])
+                    reg_number = try_int(reg[2:])
                     if reg_width not in widths:
                         error("Assembler", f"Unrecognized register suffix: {reg_width}")
                     return [reg_number, widths[reg_width]]
@@ -437,45 +450,93 @@ class Assembler:
                 elif self.word_size == 64:
                     return [register64_alias_map[reg], 64]
 
-        # Pass 1
+        current_address = 0
+
+        # Label Scan Pass
         for raw_line in self.code_lines:
             line = Assembler.clean_line(raw_line)
             if line == "":
                 continue
+            if not line.endswith(":"):
+                continue
+            self.output[line[:-1]] = []
+
+        # Parsing Pass
+        for raw_line in self.code_lines:
+            line = Assembler.clean_line(raw_line)
+            if line == "":
+                continue
+            line = line.replace("$$", str(self.origin))
+            line = line.replace("$", str(current_address))
             if line.startswith("@"):
                 line = line.lstrip('@')
                 parts = line.split('=')
-                key = parts[0]
+                if len(parts) > 2:
+                    error("Assembler", "@Directives must have no value, or at most one value")
+                key = parts[0].strip()
+                value = None
+                if len(parts) == 2:
+                    value = parts[1]
                 if key == "WordSize":
-                    self.word_size = int(parts[1])
+                    if value is None:
+                        error("Assembler", f"@{key} expects a value")
+                    self.word_size = try_int(value)
+                elif key == "PadForBytes":
+                    if value is None:
+                        error("Assembler", f"@{key} expects a value")
+                    # Evaluate expression
+                    n_bytes = eval(value, eval_safe_globals)
+                    for _ in range(0, n_bytes):
+                        self.output[self.active_label].append(0)
+                    current_address += n_bytes
+                elif key == "PadToAddress":
+                    if value is None:
+                        error("Assembler", f"@{key} expects a value")
+                    final_address = eval(value, eval_safe_globals)
+                    cur_address_abs = self.origin + current_address
+                    if final_address <= cur_address_abs:
+                        error("Assembler", f"Target address (lower || eq) offset (0x{final_address:X} <= 0x{cur_address_abs:X})")
+                    n_bytes = final_address - cur_address_abs
+                    for _ in range(0, n_bytes):
+                        self.output[self.active_label].append(0)
+                    current_address = final_address - self.origin
+                elif key == "Origin":
+                    if value is None:
+                        error("Assembler", f"@{key} expects a value")
+                    self.origin = eval(value, eval_safe_globals)
+                elif key == "DbgLogExpression":
+                    if value is None:
+                        error("Assembler", f"@{key} expects a value")
+                    print(f"{eval(value, eval_safe_globals)}")
                 else:
                     value_str = ""
-                    if len(parts) == 2:
-                        value_str = f" {parts[1]}"
-                    warning("Assembler", f"Unrecognized Directive: {key}{value_str}")
+                    if value is not None:
+                        value_str = f" {value}"
+                    error("Assembler", f"Unrecognized Directive: {key}{value_str}")
                 continue
             if line.endswith(":"):
                 self.active_label = line[:-1]
                 continue
             dat = []
-            if self.active_label not in self.output:
-                self.output[self.active_label] = []
             if Encoder.is_normal(line):
                 dat = Encoder.encode_normal(line)
             else:
                 if line.startswith("sel."):
-                    arg_number = int(line[4])
+                    arg_number = try_int(line[4])
                     parts = line.split(' ')
                     if "(" in line and ")" in line:
                         args = line[5:]
-                        args = args.replace("imm(", "self._asm_imm(").replace("off(", "self._asm_off(")
+                        args = args.replace("imm(", "self._asm_imm(").replace("off(", "self._asm_off(").replace("abs(", "self._asm_abs(")
                         label_inst: None
                         try:
-                            label_inst = eval(args, eval_safe_globals, {
+                            labels = {
                                 "self": self
-                            })
+                            }
+                            for name, _ in self.output.items():
+                                labels[name] = name
+                            label_inst = eval(args, eval_safe_globals, labels)
                         except NameError:
-                            error("Assembler", "Label name not parsable, use like off('LabelName')")
+                            error("Assembler", "Label name not parsable, use like off(LabelName)")
                         dat = Encoder.encode_special(self.word_size, arg_number, immediate=0)
                         dat[2] = label_inst
                     else:
@@ -484,20 +545,11 @@ class Assembler:
                         if register[1] > self.word_size:
                             error("Assembler", f"Register width {register[1]} bits is greater than Word Size {self.word_size} bits")
                         dat = Encoder.encode_special(self.word_size, arg_number, register[0], register[1])
-                    # elif parts[1].startswith('r') or parts[1] in ["sp", "lr"]:
-                    #     register_number = None
-                    #     if parts[1].startswith('r'):
-                    #         register_number = int(parts[1][1:])
-                    #     else:
-                    #         register_number = {
-                    #             "sp": 31,
-                    #             "lr": 30,
-                    #         }[parts[1]]
-                    #     dat = Encoder.encode_special(self.word_size, arg_number, register_number)
                 else:
-                    error("Assembler", f"Unknown instruction: {line}")
+                    error("Assembler", f"Unknown mnemonic: {line}")
             for b in dat:
                 self.output[self.active_label].append(b)
+            current_address += len(dat)
 
         offset_table = {}
 
@@ -507,6 +559,7 @@ class Assembler:
             offset_table[label] = accum
             accum += len(instructions)
 
+        # Label Resolution Pass
         for _, instructions in self.output.items():
             ptr = 0
             while ptr < len(instructions):
@@ -526,7 +579,7 @@ class Assembler:
         #     for b in instructions:
         #         if isinstance(b, str):
         #             parts = b.split("|")
-        #             arg_number = int(parts[1])
+        #             arg_number = try_int(parts[1])
         #             distance = offset_table[parts[2]] - ptr
         #             instructions[ptr:ptr] = Encoder.encode_special(self.word_size, arg_number, immediate=distance)
         #         ptr += 1
@@ -559,7 +612,7 @@ def main() -> None:
         for i in v:
             raw_bytes.append(i & 0xFF)
 
-    with open("output.bin", "wb") as file:
+    with open(args.output, "wb") as file:
         file.write(bytes(raw_bytes))
 
     print(f"Assembled into {len(raw_bytes)} bytes")

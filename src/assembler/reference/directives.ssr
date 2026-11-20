@@ -1,0 +1,10 @@
+@WordSize=64
+@Origin=0xFF
+
+ssr_entry:
+    nop
+    sel.0 imm(off(ssr_entry) - 1 + $$ - $)
+@PadForBytes=2
+    add
+    add
+@PadToAddress=$$+10

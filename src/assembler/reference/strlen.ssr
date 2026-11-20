@@ -15,7 +15,7 @@ strlen_loop:
     sel.1 r0
     cmpeq
 
-    sel.0 imm(off('strlen_exit') - 1) ; strlen_exit
+    sel.0 imm(off(strlen_exit) - 1) ; strlen_exit
     beq
 
     sel.0 vret
@@ -24,7 +24,7 @@ strlen_loop:
     sel.0 a0
     inc
 
-    sel.0 imm(off('strlen_loop') - 1) ; strlen_loop
+    sel.0 imm(off(strlen_loop) - 1) ; strlen_loop
     b
 strlen_exit:
     sel.0 lr

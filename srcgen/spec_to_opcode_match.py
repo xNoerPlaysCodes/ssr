@@ -73,3 +73,4 @@ for line in md.split("\n"):
     if parts[1] == "d":
         continue
     print(build(parts[1].strip('*'), f"0{parts[4]}"))
+    # print(f"X({parts[1].strip('*')})")

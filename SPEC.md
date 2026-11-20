@@ -9,6 +9,8 @@ This document uses the following maybe ambigious terms. To clarify them:
 - QWord
     - Collection of 64 bits arranged in Little Endian order
 
+The document has numerous assembly snippets for SSR, only syntax for SSR-ASM assembler is kept. More information about SSR-ASM is given at the end.
+
 # Hardware
 ## Registers
 ### 64-bit mode
@@ -165,46 +167,44 @@ If R/IMM = 1
 |cmpls|Set CMPLSB according to the two arguments|Comparison|x11|
 |cmpgreq|Set CMPGREQB according to the two arguments|Comparison|x12|
 |cmplseq|Set CMPLSEQB according to the two arguments|Comparison|x13|
-|cmpeq|Set CMPEQB according to the two arguments|Comparison|x14|
-|cmpeq|Set CMPEQB according to the two arguments|Comparison|x15|
-|b|Branch unconditionally (details...)|Control Flow|x16|
-|beq|Branch on CMPEQB|Control Flow|x17|
-|bneq|Branch on CMPNEQB|Control Flow|x18|
-|bgr|Branch on CMPGRB|Control Flow|x19|
-|bls|Branch on CMPLSB|Control Flow|x1A|
-|bgreq|Branch on CMPGREQB|Control Flow|x1B|
-|blseq|Branch on CMPLSEQB|Control Flow|x1C|
-|and|Bitwise AND|Bitwise|x1D|
-|or|Bitwise OR|Bitwise|x1E|
-|xor|Bitwise XOR|Bitwise|x1F|
-|neg|Bitwise NEGATE|Bitwise|x20|
-|sll|Shift Left Logical|Bitwise|x21|
-|srl|Shift Right Logical|Bitwise|x22|
-|sra|Shift Right Arithmetic|Bitwise|x23|
-|push|Push to stack|Stack|x24|
-|pop|Pop from stack|Stack|x25|
-|bl|Branch and Link|Control Flow|x26|
-|swpl|Switch Privileged|Hardware|x27|
-|swupl*|Switch Unprivileged|Hardware|x28|
-|ld8|Load 8-bits|Memory|x29|
-|ld16|Load 16-bits|Memory|x2A|
-|ld32|Load 32-bits|Memory|x2B|
-|ld64|Load 64-bits|Memory|x2C|
-|sext|Sign Extend Register|Bitwise|x2D|
-|svrg*|Save Registers|Hardware|x2E|
-|xchgsel|Exchange Selections|Hardware|x2F|
-|xchg|Exchange Registers|Hardware|x30|
-|sis*|Set Interrupt State|Hardware|x31|
-|out8*|Write byte to port|External Hardware|x32|
-|out16*|Write word to port|External Hardware|x33|
-|out32*|Write dword to port|External Hardware|x34|
-|out64*|Write qword to port|External Hardware|x35|
-|in8*|Read byte from port|External Hardware|x36|
-|in16*|Read word from port|External Hardware|x37|
-|in32*|Read qword from port|External Hardware|x38|
-|in64*|Read qword from port|External Hardware|x39|
-|inc|Increment|Arithmetic|x3A|
-|dec|Decrement|Arithmetic|x3B|
+|b|Branch unconditionally (details...)|Control Flow|x14|
+|beq|Branch on CMPEQB|Control Flow|x15|
+|bneq|Branch on CMPNEQB|Control Flow|x16|
+|bgr|Branch on CMPGRB|Control Flow|x17|
+|bls|Branch on CMPLSB|Control Flow|x18|
+|bgreq|Branch on CMPGREQB|Control Flow|x19|
+|blseq|Branch on CMPLSEQB|Control Flow|x1A|
+|and|Bitwise AND|Bitwise|x1B|
+|or|Bitwise OR|Bitwise|x1C|
+|xor|Bitwise XOR|Bitwise|x1D|
+|neg|Bitwise NEGATE|Bitwise|x1E|
+|sll|Shift Left Logical|Bitwise|x1F|
+|srl|Shift Right Logical|Bitwise|x20|
+|sra|Shift Right Arithmetic|Bitwise|x21|
+|push|Push to stack|Stack|x22|
+|pop|Pop from stack|Stack|x23|
+|bl|Branch and Link|Control Flow|x24|
+|swpl|Switch Privileged|Hardware|x25|
+|swupl*|Switch Unprivileged|Hardware|x26|
+|ld8|Load 8-bits|Memory|x27|
+|ld16|Load 16-bits|Memory|x28|
+|ld32|Load 32-bits|Memory|x29|
+|ld64|Load 64-bits|Memory|x2A|
+|sext|Sign Extend Register|Bitwise|x2B|
+|svrg*|Save Registers|Hardware|x2C|
+|xchgsel|Exchange Selections|Hardware|x2D|
+|xchg|Exchange Registers|Hardware|x2E|
+|sis*|Set Interrupt State|Hardware|x2F|
+|out8*|Write byte to port|External Hardware|x30|
+|out16*|Write word to port|External Hardware|x31|
+|out32*|Write dword to port|External Hardware|x32|
+|out64*|Write qword to port|External Hardware|x33|
+|in8*|Read byte from port|External Hardware|x34|
+|in16*|Read word from port|External Hardware|x35|
+|in32*|Read qword from port|External Hardware|x36|
+|in64*|Read qword from port|External Hardware|x37|
+|inc|Increment|Arithmetic|x38|
+|dec|Decrement|Arithmetic|x39|
 
 *Instructions marked with \* require the CPU to be in privileged mode (i.e. PLB must be unset)*
 
@@ -212,7 +212,7 @@ If R/IMM = 1
 ### REGSELECT Byte
 Register Set is implicitly decided by the instruction (i.e. Instruction arguments pertaining to integers would use integer registers Rn, floating point instructions Fn)
 
-**NOTE:** Attempting to use a register width lower than the CPU's operating word size for floating-point 
+**NOTE:** Attempting to use a register width lower than the CPU's operating word size for floating-point triggers ArgumentEx
 
 *Register Width selects which part of the register to use*
 
@@ -270,53 +270,44 @@ u64 strlen(char *str) {
     return counter;
 }
 ```
-Equivalent SSR Assembly (64-bit)
-```
-; Any assumptions to calling conventions are purely for
-; show and aren't representative of the actual calling
-; convention.
+Equivalent SSR Assembly (SSR-ASM) (64-bit)
+```ssr
+@WordSize=64
 
-; Assumptions: str is stored as a 64-bit pointer in r1
-;          and return value will be in r2.
+; Program Size = 31 bytes
 
-; Total Program Size = 35 bytes
 strlen:
-    ; u64 counter = 0
-    select.0 r2
-    select.1 r0
+    sel.0 vret
+    sel.1 r0
     cpy
-
 strlen_loop:
-    select.0 r1
-    select.1 r4
+    sel.0 a0
+    sel.1 t0
     ld8
 
-    select.0 r4
-    select.1 r0
+    xchgsel
+    sel.1 r0
     cmpeq
 
-    select.0 imm(calc_offset(strlen_exit))
+    sel.0 imm(off('strlen_exit') - 1) ; strlen_exit
     beq
 
-    select.0 r2
-    select.1 imm(1)
-    add
+    sel.0 vret
+    inc
 
-    select.0 r1
-    ; select.1 was already called with the same immediate so no need
-    add
+    sel.0 a0
+    inc
 
-    select.0 imm(calc_offset(strlen_loop))
+    sel.0 imm(off('strlen_loop') - 1) ; strlen_loop
     b
-
 strlen_exit:
-    select.0 r30
+    sel.0 lr
     b
 ```
 Reference MIPS-I Assembly (32-bit)
 ```
 ; No calling convention is used.
-; Conventional uses of registers is ignored
+; Conventional uses of registers are ignored
 ; for the sake of simplicity.
 ; Assumptions: str is stored as 32-bit ptr in $1
            and return value will be in $2
@@ -359,7 +350,7 @@ None
 #### Format
 `swwdsz`
 #### Description
-If the CPU is in 64-bit mode switches to 32-bit mode, and vice-versa. Switching is done by clearing all GPRs (including SP and LR), FLAGS excluding PC, and PLB. Execution continues as normal from the next instruction onwards, with either 64-bit register semantics or 32-bit register semantics, depending on the new mode.
+If the CPU is in 64-bit mode switches to 32-bit mode, and vice-versa. Switching is done by clearing all GPRs and clearing the higher halves of SP, PC, SSP, SPC, FLAGS. Execution continues, with either 64-bit register semantics or 32-bit register semantics, depending on the new mode.
 #### Operation
 ```
 if CPU.WordSize == 64:
@@ -406,8 +397,52 @@ None
 |R32..R34|S13..S15|Callee Saved Temporaries|
 |R35..R50|T0..T15|Unsaved Temporaries|
 
-###
+# Software
+## Assembler
+The SSR Assembler (SSR-ASM) is a simple assembler made in python supporting SSR-64 and SSR-32 variants of assembly with register aliases (like aN, tN, sN, etc.) with proper mapping to the registers correct for the CPU's operating word size.
 
+Below are a few snippets for some programs made that assemble properly with SSR-ASM, and their output binaries.
+
+**strlen**
+```ssr
+@WordSize=64
+
+; Program Size = 31 bytes
+
+strlen:
+    sel.0 vret
+    sel.1 r0
+    cpy
+strlen_loop:
+    sel.0 a0
+    sel.1 t0
+    ld8
+
+    xchgsel
+    sel.1 r0
+    cmpeq
+
+    sel.0 imm(off('strlen_exit') - 1)
+    beq
+
+    sel.0 vret
+    inc
+
+    sel.0 a0
+    inc
+
+    sel.0 imm(off('strlen_loop') - 1)
+    b
+strlen_exit:
+    sel.0 lr
+    b
+```
+*Output*
+```
+FC 08 FE 00 0C FC 01 FE 11 29 2F FE 00 0E FD 01 0D 17 FC 08 3A FC 01 3A FD 01 EC 16 FC 1E 16
+```
+
+SSR-ASM also supports inline comments, label offset calculations, expression evaluation (in most contexts). Note that it is also beta software with a *line-based parser* and may not have proper error-checking in all control paths so it may bug out, you are heavily encouraged to report any issues on the Issues page on [GitHub for SSR](https://github.com/xNoerPlaysCodes/ssr)
 ## Footnotes
 ¹Most of the time it is; SPECIAL instructions aren't 1 byte at all; this would also incentivise you to use less of them and be strategic with your instruction placement... aka this is a shitty ISA.
 
