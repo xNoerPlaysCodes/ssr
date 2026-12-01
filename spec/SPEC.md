@@ -9,7 +9,7 @@ This document uses the following maybe ambigious terms. To clarify them:
 - QWord
     - Collection of 64 bits arranged in Little Endian order
 
-The document has numerous assembly snippets for SSR, only syntax for SSR-ASM assembler is kept. More information about SSR-ASM is given at the end.
+The document has a few assembly snippets for SSR, only syntax for SSR-ASM assembler is provided. More information about SSR-ASM is given at the end.
 
 # Hardware
 ## Registers
@@ -51,6 +51,7 @@ The document has numerous assembly snippets for SSR, only syntax for SSR-ASM ass
 |SSP|WDSZ|Saved SP|
 |EXCEPTION|8 bits|Contains the CPU's exception state|
 |FLAGS|8 bits|Contains some flags pertaining to the CPU's operation mode and computed comparison flags as well.|
+|INTID|8 bits|Contains interrupt ID|
 
 ***WDSZ** refers to the CPU's active word size*
 ### FLAGS Layout
@@ -70,7 +71,7 @@ The document has numerous assembly snippets for SSR, only syntax for SSR-ASM ass
 |---|-----|
 |7..4|Exception ID|
 |3|Pre-exception PLB state|
-|1|Exception State (EXSTATE) (1=NotInException, 0=InException)|
+|2|Exception State (EXSTATE) (1=NotInException, 0=InException)|
 |1..0|Unused|
 
 4 bytes at the end of the CPU's addressable memory (depends on the current word size) are reserved for an Exception Stack's structure to be stored.
@@ -103,6 +104,8 @@ PC, SP, SPC, SSP will have their high 32 bits cleared on switching to 64-bit mod
 |x5|BadMemoryAccessEx|Thrown while PLB is set on access of memory which is not available to access via that operation|
 |x6|UnmappedPageEx|Thrown on the access of an address owned by an unmapped page|
 |x7|ArithmeticEx|Thrown in arithmetic overflows, divide-by-zeros etc|
+|x8|InvalidPortAccessSizeEx|Thrown when a port is accessed with the incorrect size|
+|x9|WordSizeEx|64-bit only word-size instruction used while WDSZ == 32|
 |..|..|Reserved|
 
 ### Throwing an exception
@@ -120,6 +123,9 @@ There are three possible cases for when exceptions are thrown with varying steps
 ### Returning from an exception
 Returning from an exception, however, is uniform across all three cases, namely:
 - The CPU restores PLB from EXCEPTION, restores PC, SP from SPC, and SSP, sets EXSTATE, and execution continues.
+
+# Other integrated (or not) controllers
+The CPU also has controllers with their specifications in spec/hw/...
 
 # ISA
 NORMAL instructions are encoded by only 1 byte with values from x00 <-> xFB being available for use to them.
@@ -148,8 +154,8 @@ If R/IMM = 1
 |Mnemonic|Moniker|Category|Opcode|
 |--------|-------|----|------|
 |nop|No-op|NOP|x00|
-|(RESERVED)|(RESERVED)|Prefix|x01|
-|(RESERVED)|(RESERVED)|Prefix|x02|
+|(RESERVED)|(RESERVED)|...|x01|
+|(RESERVED)|(RESERVED)|...|x02|
 |swwdsz*|Switch Word Size|Hardware|x03|
 |add|Addition (w/o overflow checking)|Arithmetic|x04|
 |addo|Addition (w/ overflow checking)|Arithmetic|x05|
@@ -179,9 +185,9 @@ If R/IMM = 1
 |xor|Bitwise XOR|Bitwise|x1D|
 |neg|Bitwise NEGATE|Bitwise|x1E|
 |sll|Shift Left Logical|Bitwise|x1F|
-|srl|Shift Right Logical|Bitwise|x20|
-|sra|Shift Right Arithmetic|Bitwise|x21|
-|push|Push to stack|Stack|x22|
+|srl|Shift Right Logical (ZE)|Bitwise|x20|
+|sra|Shift Right Arithmetic (SE)|Bitwise|x21|
+|push|Push on stack|Stack|x22|
 |pop|Pop from stack|Stack|x23|
 |bl|Branch and Link|Control Flow|x24|
 |swpl|Switch Privileged|Hardware|x25|
@@ -189,7 +195,7 @@ If R/IMM = 1
 |ld8|Load 8-bits|Memory|x27|
 |ld16|Load 16-bits|Memory|x28|
 |ld32|Load 32-bits|Memory|x29|
-|ld64|Load 64-bits|Memory|x2A|
+|ld64^|Load 64-bits|Memory|x2A|
 |sext|Sign Extend Register|Bitwise|x2B|
 |svrg*|Save Registers|Hardware|x2C|
 |xchgsel|Exchange Selections|Hardware|x2D|
@@ -198,15 +204,20 @@ If R/IMM = 1
 |out8*|Write byte to port|External Hardware|x30|
 |out16*|Write word to port|External Hardware|x31|
 |out32*|Write dword to port|External Hardware|x32|
-|out64*|Write qword to port|External Hardware|x33|
+|out64*^|Write qword to port|External Hardware|x33|
 |in8*|Read byte from port|External Hardware|x34|
 |in16*|Read word from port|External Hardware|x35|
 |in32*|Read qword from port|External Hardware|x36|
-|in64*|Read qword from port|External Hardware|x37|
+|in64*^|Read qword from port|External Hardware|x37|
 |inc|Increment|Arithmetic|x38|
 |dec|Decrement|Arithmetic|x39|
+|st8|Store 8-bits|Memory|x3A|
+|st16|Store 16-bits|Memory|x3B|
+|st32|Store 32-bits|Memory|x3C|
+|st64^|Store 64-bits|Memory|x3D|
 
 *Instructions marked with \* require the CPU to be in privileged mode (i.e. PLB must be unset)*
+*Instructions marked with \^ require the CPU to be in 64-bit mode (i.e. WDSZ == 64)*
 
 ## Encoding
 ### REGSELECT Byte
@@ -339,10 +350,6 @@ strlen_exit:
 `nop`
 #### Description
 Nothing is done.
-#### Operation
-```
-Nothing
-```
 #### Exceptions
 None
 
@@ -350,32 +357,21 @@ None
 #### Format
 `swwdsz`
 #### Description
-If the CPU is in 64-bit mode switches to 32-bit mode, and vice-versa. Switching is done by clearing all GPRs and clearing the higher halves of SP, PC, SSP, SPC, FLAGS. Execution continues, with either 64-bit register semantics or 32-bit register semantics, depending on the new mode.
-#### Operation
-```
-if CPU.WordSize == 64:
-    CPU.WordSize = 32;
-elif CPU.WordSize == 32:
-    CPU.WordSize = 64;
-CPU.GPRs.clear();
-CPU.FLAGS.clear();
-```
+If the CPU is in 64-bit mode switches to 32-bit mode, and vice-versa. Switching is done by clearing all GPRs and clearing the higher halves of SP, PC, SSP, SPC. FLAGS is cleared. Execution continues, with either 64-bit register semantics or 32-bit register semantics, depending on the new mode.
 #### Exceptions
 InsufficientPrivilegesEx
 
-### nop
+### add
 #### Format
-`nop`
+`add (r) (r/i)`
 #### Description
-Nothing is done
-#### Operation
-```
-Nothing
-```
+Addition is performed of 2 Two's complement integers, ignoring overflow, sign extending any signed operands and zero extending any unsigned operands to the width of the largest operand if necessary.
 #### Exceptions
-None
+ArgumentEx -> arg0 must be a register
 
 ## Conventions
+*Syscall calling convention is the same as function calling convention, just put syscall number in SYSID*
+
 ### Function Calling (64-bit)
 |Register|Moniker(s)|Usage|
 |--------|----------|-----|
@@ -400,6 +396,24 @@ None
 # Software
 ## Assembler
 The SSR Assembler (SSR-ASM) is a simple assembler made in python supporting SSR-64 and SSR-32 variants of assembly with register aliases (like aN, tN, sN, etc.) with proper mapping to the registers correct for the CPU's operating word size.
+Lines starting with @ denote an assembler directive of which there are currently 4:
+- @WordSize
+    - Takes in one mandatory argument with a value of either 32 or 64.
+    - Directive onwards, the assembler assumes either a 32 or 64-bit environment.
+    - Example: @WordSize=32
+    - Example: @WordSize=64
+- @PadForBytes
+    - Takes in one mandatory argument, the number of bytes to pad for (with 0x00).
+    - Example: @PadForBytes=128
+- @PadToAddress
+    - Takes in one mandatory argument, the address to pad till (with 0x00) respecting origin.
+    - Example: @PadToAddress=0xFFFF
+- @Origin
+    - Sets the origin of the program
+    - Example: @Origin=0x100
+- @Define
+    - Creates a macro
+    - Example: @Define=Key Value... (expression)
 
 Below are a few snippets for some programs made that assemble properly with SSR-ASM, and their output binaries.
 
@@ -439,10 +453,15 @@ strlen_exit:
 ```
 *Output*
 ```
-FC 08 FE 00 0C FC 01 FE 11 29 2F FE 00 0E FD 01 0D 17 FC 08 3A FC 01 3A FD 01 EC 16 FC 1E 16
+FC 08 FE 00 0C FC 01 FE 11 27 2D FE 00 0E FD 81 0D 15 FC 08 38 FC 01 38 FD 81 EC 14 FC 1E 14
 ```
 
-SSR-ASM also supports inline comments, label offset calculations, expression evaluation (in most contexts). Note that it is also beta software with a *line-based parser* and may not have proper error-checking in all control paths so it may bug out, you are heavily encouraged to report any issues on the Issues page on [GitHub for SSR](https://github.com/xNoerPlaysCodes/ssr)
+SSR-ASM also supports:
+- inline comments
+- label offset calculations
+- expression evaluation (in most contexts)
+Note that it is also beta software with a *line-based parser* and may not have proper error-checking in all control paths, so it may bug out, you are heavily encouraged to report any issues on the Issues page on the [GitHub](https://github.com/xNoerPlaysCodes/ssr) for SSR
+
 ## Footnotes
 ¹Most of the time it is; SPECIAL instructions aren't 1 byte at all; this would also incentivise you to use less of them and be strategic with your instruction placement... aka this is a shitty ISA.
 

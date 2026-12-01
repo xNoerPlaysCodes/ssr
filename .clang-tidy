@@ -1,0 +1,20 @@
+---
+Checks:          '-*,bugprone-narrowing-conversions'
+WarningsAsErrors: true
+HeaderFilterRegex: ''
+CheckOptions:
+  - key: bugprone-narrowing-conversions.IgnoreConversionFromTypes
+    value: 'true'
+  - key: bugprone-narrowing-conversions.WarnOnIntegerNarrowingConversion
+    value: 'true'
+  - key: bugprone-narrowing-conversions.WarnOnIntegerToFloatingPointNarrowingConversion
+    value: 'true'
+  - key: bugprone-narrowing-conversions.WarnOnFloatingPointNarrowingConversion
+    value: 'true'
+  - key: bugprone-narrowing-conversions.WarnWithinTemplateInstantiation
+    value: 'true'
+  - key: bugprone-narrowing-conversions.WarnOnEquivalentBitWidth
+    value: 'true'
+  - key: bugprone-narrowing-conversions.PedanticMode
+    value: 'false'
+

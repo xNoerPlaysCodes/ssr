@@ -1,11 +1,4 @@
 @WordSize=64
 
-hang:
-    sel.0 imm(off(hang) - 1)
-    b
-
 ssr_entry:
     nop
-@PadForBytes=63
-    sel.0 imm(off(hang) - 1)
-    bl

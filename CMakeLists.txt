@@ -41,6 +41,7 @@ file(GLOB_RECURSE INSTRUCTION_SOURCES CONFIGURE_DEPENDS
 add_executable(${PROJECT_NAME}emu
     src/emulator/main.cpp
     src/emulator/hardware/cpu.cpp
+    ${INSTRUCTION_SOURCES}
 )
 target_include_directories(${PROJECT_NAME}emu PRIVATE
     ${INCLUDE_DIRS}

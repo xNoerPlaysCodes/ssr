@@ -1,11 +1,14 @@
+#include "ssr/ssr.hpp"
 #include <exception>
 #include <spdlog/spdlog.h>
 #include <ssr/hardware/cpu.hpp>
 #include <ssr/hardware/instruction/instruction.hpp>
+#include <ssr/assert.hpp>
 
 namespace ssr::hw {
     cpu::cpu(size_t mem_size) noexcept {
-        this->mem.resize(mem_size);
+        mem.resize(mem_size);
+        pc.as_64 = ssr::reset_vector; 
     }
 
     u8 cpu::fetch() noexcept {
@@ -14,6 +17,105 @@ namespace ssr::hw {
         } else {
             return mem.at(pc.as_32++);
         }
+    }
+
+    bool cpu::plb() const noexcept {
+        return hwreg.flags & (1 << 0);
+    }
+
+    void cpu::pc_write(u64 address) noexcept {
+        if (istate.wdsz == word_size::_64) {
+            pc.as_64 = address;
+        } else {
+            pc.as_32 = address & 0xFFFF'FFFF;
+        }
+    }
+
+    u64 cpu::pc_read() noexcept {
+        if (istate.wdsz == word_size::_64) {
+            return pc.as_64;
+        } else {
+            return pc.as_32;
+        }
+    }
+
+    void cpu::save_regs() noexcept {
+        hwreg.spc = pc;
+        if (istate.wdsz == word_size::_64) {
+            hwreg.ssp.as_64 = iregs.as_64[31];
+        } else {
+            hwreg.ssp.as_32 = iregs.as_32[31];
+        }
+    }
+
+    void cpu::restore_regs() noexcept {
+        pc = hwreg.spc;
+        if (istate.wdsz == word_size::_64) {
+            iregs.as_64[31] = hwreg.ssp.as_64;
+        } else {
+            iregs.as_32[31] = hwreg.ssp.as_32;
+        }
+    }
+
+    u64 cpu::exc_vector(exception_id eid) noexcept {
+        u8 id = static_cast<u8>(eid);
+        if (istate.wdsz == word_size::_64) {
+            u64 base = ssr::exc_vector + id * 8;
+            return le_combine(std::array<u8, 8>{
+                mem.at(base),
+                mem.at(base+1),
+                mem.at(base+2),
+                mem.at(base+3),
+                mem.at(base+4),
+                mem.at(base+5),
+                mem.at(base+6),
+                mem.at(base+7)
+            });
+        } else {
+            u64 base = ssr::exc_vector + id * 8;
+            return le_combine(std::array<u8, 4>{
+                mem.at(base),
+                mem.at(base+1),
+                mem.at(base+2),
+                mem.at(base+3),
+            });
+        }
+    }
+
+    void cpu::exception(exception_id id) noexcept {
+        if (plb() == plb_state::unprivileged) {
+            save_regs();
+            // Set Ex.PLB
+            hwreg.exception |= (1 << 3);
+            // Unset PLB
+            hwreg.flags &= ~(1 << 0);
+            // Unset Ex.STATE
+            hwreg.exception &= ~(1 << 2);
+            pc_write(exc_vector(id));
+        } else {
+            if ((hwreg.exception & (1 << hwreg.exception)) == 0) {
+                spdlog::warn("Ignoring nested exception");
+                return;
+            }
+
+            // Unset Ex.PLB
+            hwreg.exception &= ~(1 << 3);
+            // Unset Ex.STATE
+            hwreg.exception &= ~(1 << 2);
+            pc_write(exc_vector(id));
+        }
+    }
+
+    void cpu::exreturn() noexcept {
+        if (hwreg.exception & (1 << 3)) {
+            hwreg.flags |= (1 << 0);
+        } else {
+            hwreg.flags &= ~(1 << 0);
+        }
+
+        restore_regs();
+
+        hwreg.exception |= (1 << 2);
     }
 
     std::array<i_cpu_handler, 64> opcode_dispatch_table = {

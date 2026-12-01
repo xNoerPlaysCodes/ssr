@@ -1,0 +1,20 @@
+@WordSize=64
+
+ssr_entry:
+    sel.0 r0
+    sel.0 r0q
+    sel.0 r0w
+    sel.0 r0d
+    sel.0 r0b
+    
+    sel.0 t0
+    sel.0 t0q
+    sel.0 t0d
+    sel.0 t0w
+    sel.0 t0b
+
+    sel.0 sysid
+    sel.0 sysidq
+    sel.0 sysidd
+    sel.0 sysidw
+    sel.0 sysidb
