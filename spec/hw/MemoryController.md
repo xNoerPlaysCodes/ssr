@@ -2,9 +2,9 @@
 This document is specifically for the Memory Controller.
 
 Terminology:
-    - WO: Write Only
-    - RO: Read Only
-    - RW: Read/Write
+- WO: Write Only
+- RO: Read Only
+- RW: Read/Write
 
 # Ports
 ## DRAM_ACCESS
