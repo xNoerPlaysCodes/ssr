@@ -1,5 +1,6 @@
 # Preamble
 This document is specifically for the Timer.
+
 Terminology:
     - WO: Write Only
     - RO: Read Only

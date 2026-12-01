@@ -1,5 +1,6 @@
 # Preamble
 This document is specifically for the Memory Controller.
+
 Terminology:
     - WO: Write Only
     - RO: Read Only
