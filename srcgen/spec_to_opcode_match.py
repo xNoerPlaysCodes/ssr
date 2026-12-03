@@ -1,78 +1,77 @@
-md = """
-|nop|No-op|NOP|x00|
-|(RESERVED)|(RESERVED)|...|x01|
-|(RESERVED)|(RESERVED)|...|x02|
-|swwdsz*|Switch Word Size|Hardware|x03|
-|add|Addition (w/o overflow checking)|Arithmetic|x04|
-|addo|Addition (w/ overflow checking)|Arithmetic|x05|
-|sub|Subtraction (w/o overflow checking)|Arithmetic|x06|
-|subo|Subtraction (w/ overflow checking)|Arithmetic|x07|
-|mul|Multiplication (w/o overflow checking)|Arithmetic|x08|
-|mulo|Multiplication (w/ overflow checking)|Arithmetic|x09|
-|div|Division (w/o overflow checking)|Arithmetic|x0A|
-|divo|Division (w/ overflow checking)|Arithmetic|x0B|
-|cpy|Copy value into a register|Data|x0C|
-|clrcmp|Clear ALL comparison flags from FLAGS|Data|x0D|
-|cmpeq|Set CMPEQB according to the two arguments|Comparison|x0E|
-|cmpneq|Set CMPNEQB according to the two arguments|Comparison|x0F|
-|cmpgr|Set CMPGRB according to the two arguments|Comparison|x10|
-|cmpls|Set CMPLSB according to the two arguments|Comparison|x11|
-|cmpgreq|Set CMPGREQB according to the two arguments|Comparison|x12|
-|cmplseq|Set CMPLSEQB according to the two arguments|Comparison|x13|
-|b|Branch unconditionally (details...)|Control Flow|x14|
-|beq|Branch on CMPEQB|Control Flow|x15|
-|bneq|Branch on CMPNEQB|Control Flow|x16|
-|bgr|Branch on CMPGRB|Control Flow|x17|
-|bls|Branch on CMPLSB|Control Flow|x18|
-|bgreq|Branch on CMPGREQB|Control Flow|x19|
-|blseq|Branch on CMPLSEQB|Control Flow|x1A|
-|and|Bitwise AND|Bitwise|x1B|
-|or|Bitwise OR|Bitwise|x1C|
-|xor|Bitwise XOR|Bitwise|x1D|
-|neg|Bitwise NEGATE|Bitwise|x1E|
-|sll|Shift Left Logical|Bitwise|x1F|
-|srl|Shift Right Logical (ZE)|Bitwise|x20|
-|sra|Shift Right Arithmetic (SE)|Bitwise|x21|
-|push|Push on stack|Stack|x22|
-|pop|Pop from stack|Stack|x23|
-|bl|Branch and Link|Control Flow|x24|
-|swpl|Switch Privileged|Hardware|x25|
-|swupl*|Switch Unprivileged|Hardware|x26|
-|ld8|Load 8-bits|Memory|x27|
-|ld16|Load 16-bits|Memory|x28|
-|ld32|Load 32-bits|Memory|x29|
-|ld64^|Load 64-bits|Memory|x2A|
-|sext|Sign Extend Register|Bitwise|x2B|
-|svrg*|Save Registers|Hardware|x2C|
-|xchgsel|Exchange Selections|Hardware|x2D|
-|xchg|Exchange Registers|Hardware|x2E|
-|sis*|Set Interrupt State|Hardware|x2F|
-|out8*|Write byte to port|External Hardware|x30|
-|out16*|Write word to port|External Hardware|x31|
-|out32*|Write dword to port|External Hardware|x32|
-|out64*^|Write qword to port|External Hardware|x33|
-|in8*|Read byte from port|External Hardware|x34|
-|in16*|Read word from port|External Hardware|x35|
-|in32*|Read qword from port|External Hardware|x36|
-|in64*^|Read qword from port|External Hardware|x37|
-|inc|Increment|Arithmetic|x38|
-|dec|Decrement|Arithmetic|x39|
-|st8|Store 8-bits|Memory|x3A|
-|st16|Store 16-bits|Memory|x3B|
-|st32|Store 32-bits|Memory|x3C|
-|st64^|Store 64-bits|Memory|x3D|
+#!/usr/bin/env python3
+"""Generate opcode tables from the NORMAL instruction table in spec/SPEC.md.
+
+    python srcgen/spec_to_opcode_match.py            # print include/ssr/hardware/instruction/list.h
+    python srcgen/spec_to_opcode_match.py --python   # print the OPCODES dict for the assembler
+    python srcgen/spec_to_opcode_match.py --check    # exit 1 if list.h is out of date
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SPEC = ROOT / "spec" / "SPEC.md"
+LIST_H = ROOT / "include" / "ssr" / "hardware" / "instruction" / "list.h"
+
+ROW_RE = re.compile(r"^\|(?P<mnemonic>[^|]+)\|[^|]*\|[^|]*\|x(?P<opcode>[0-9A-Fa-f]{2})\|$")
+
+HEADER = """\
+// X-macro list of every NORMAL instruction, ordered by opcode.
+// X(name, opcode, flags)
+//   flags: SSR_F_NONE, SSR_F_PRIV (requires PLB unset), SSR_F_64 (requires WDSZ == 64)
+// Keep in sync with the opcode table in spec/SPEC.md (see srcgen/spec_to_opcode_match.py).
 """
 
 
-def build(a, b):
-    return f"case \"{a}\":\n    return [{b}]"
+def parse_spec() -> list[tuple[str, int, bool, bool]]:
+    """Return (name, opcode, privileged, only_64) for each row of the NORMAL table."""
+    rows = []
+    reserved = 0
+    for line in SPEC.read_text(encoding="utf-8").splitlines():
+        match = ROW_RE.match(line.strip())
+        if not match:
+            continue
+        raw = match.group("mnemonic").strip()
+        opcode = int(match.group("opcode"), 16)
+        if raw == "(RESERVED)":
+            reserved += 1
+            rows.append((f"reserved{reserved}", opcode, False, False))
+            continue
+        rows.append((raw.strip("*^"), opcode, "*" in raw, "^" in raw))
+    return rows
 
 
-for line in md.split("\n"):
-    parts = line.split("|")
-    if len(parts) < 5:
-        continue
-    if parts[1] == "d":
-        continue
-    print(build(parts[1].strip('*^'), f"0{parts[4]}"))
-    # print(f"X({parts[1].strip('*')})")
+def render_list_h(rows) -> str:
+    lines = [HEADER]
+    width = max(len(name) for name, *_ in rows) + 1
+    for name, opcode, privileged, only_64 in rows:
+        flags = " | ".join(f for f, on in (("SSR_F_PRIV", privileged), ("SSR_F_64", only_64)) if on) or "SSR_F_NONE"
+        lines.append(f"X({(name + ',').ljust(width)} 0x{opcode:02X}, {flags})\n")
+    return "".join(lines)
+
+
+def render_python(rows) -> str:
+    body = "".join(f'    "{name}": 0x{opcode:02X},\n' for name, opcode, *_ in rows if not name.startswith("reserved"))
+    return "OPCODES = {\n" + body + "}\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--python", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+
+    rows = parse_spec()
+    if args.check:
+        if LIST_H.read_text(encoding="utf-8") != render_list_h(rows):
+            print(f"{LIST_H} is out of date with {SPEC}", file=sys.stderr)
+            return 1
+        return 0
+    sys.stdout.write(render_python(rows) if args.python else render_list_h(rows))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

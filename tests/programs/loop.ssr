@@ -1,0 +1,21 @@
+; expect: 0123456789
+@WordSize=64
+@Origin=0x81
+@Define=SERIAL 2
+
+entry:
+    sel.0 t0
+    sel.1 imm(0x30)   ; '0'
+    cpy
+loop:
+    sel.0 imm(SERIAL)
+    sel.1 t0
+    out8
+    sel.0 t0
+    inc
+    sel.1 imm(0x3A)   ; ':'
+    cmpneq
+    sel.0 imm(off(loop) - 1)
+    bneq
+    sel.0 imm(off($) - 1)
+    b

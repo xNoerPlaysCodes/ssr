@@ -3,8 +3,9 @@
 
 ssr_entry:
     nop
-    sel.0 imm(off(ssr_entry) - 1 + $$ - $)
+    sel.0 imm(off(ssr_entry) - 1) ; relative offset to a label
+    sel.1 imm($$ + $)             ; absolute address of this line ($$ = origin, $ = offset from origin)
 @PadForBytes=2
     add
     add
-@PadToAddress=$$+10
+@PadToAddress=$$+16
