@@ -1,0 +1,65 @@
+; expect: *!AOK
+@WordSize=64
+@Origin=0x81
+
+entry:
+    ; 6 * 7 = 42 = '*'
+    sel.0 t0
+    sel.1 imm(6)
+    cpy
+    sel.1 imm(7)
+    mul
+    sel.0 imm(off(putc) - 1)
+    bl
+
+    ; (100 / 3) - 0 = 33 = '!'
+    sel.0 t0
+    sel.1 imm(100)
+    cpy
+    sel.1 imm(3)
+    div
+    sel.1 imm(0)
+    sub
+    sel.0 imm(off(putc) - 1)
+    bl
+
+    ; 0x141 & 0xFF via the 8-bit view of the register: 0x41 = 'A'
+    sel.0 t0
+    sel.1 imm(0x141)
+    cpy
+    sel.0 t1
+    sel.1 t0b
+    cpy
+    sel.0 t0
+    sel.1 t1
+    cpy
+    sel.0 imm(off(putc) - 1)
+    bl
+
+    ; stack: push 'K', push 'O', pop -> 'O', pop -> 'K'
+    sel.0 sp
+    sel.1 imm(0x1000)
+    cpy
+    sel.0 imm(0x4B)
+    push
+    sel.0 imm(0x4F)
+    push
+    sel.0 t0
+    pop
+    sel.0 imm(off(putc) - 1)
+    bl
+    sel.0 t0
+    pop
+    sel.0 imm(off(putc) - 1)
+    bl
+
+    sel.0 imm(off($) - 1)
+    b
+
+; putc(t0)
+putc:
+    sel.0 imm(2)
+    sel.1 t0
+    out8
+    sel.0 lr
+    b

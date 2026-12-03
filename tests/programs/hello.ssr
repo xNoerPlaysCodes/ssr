@@ -1,0 +1,12 @@
+; expect: Hi
+@WordSize=64
+@Origin=0x81
+
+entry:
+    sel.0 imm(2)      ; serial port
+    sel.1 imm(0x48)   ; 'H'
+    out8
+    sel.1 imm(0x69)   ; 'i'
+    out8
+    sel.0 imm(off($) - 1)
+    b

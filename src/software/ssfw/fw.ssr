@@ -1,6 +1,14 @@
 @WordSize=64
 @Origin=0x81
 
+; Execution starts at the reset vector (0x81), so the entry point must come first.
+ssr_entry:
+    sel.0 imm(off(dram_init) - 1)
+    bl ; call dram_init
+
+    sel.0 imm(off($) - 1)
+    b ; inf loop
+
 dram_init:
     sel.0 r0
     sel.1 r0
@@ -11,22 +19,14 @@ dram_init_check:
     in16 ; t1 <- in(0) (Read DRAM STATUS / DRAM PHYS MBYTES)
 
     cmpeq
-    sel.0 imm(off(dram_check) - 1)
-    beq ; if (t1 == 0) -> goto dram_check
-        ; t1 == 0 --> DRAM isn't initialized yet
+    sel.0 imm(off(dram_init_check) - 1)
+    beq ; if (t1 == 0) -> retry, DRAM isn't initialized yet
 dram_init_check_exit:
-    sel.0 r0
-    sel.1 vret
-    in16 ; vret <- in(0) (Read DRAM PHYS MBYTES (NON ZERO VALUE))
+    sel.0 vret
+    sel.1 t1
+    cpy ; vret <- t1 (DRAM PHYS MBYTES, non-zero value)
     sel.0 lr
     b ; ret
-
-ssr_entry:
-    sel.0 imm(off(dram_init) - 1)
-    bl ; call dram_init
-
-    sel.0 imm(off($) - 1)
-    b ; inf loop
 
 @PadToAddress=(1 << 20) - (1024 * 4)
 ; FW Services : print (SERIAL)
@@ -44,7 +44,7 @@ fwsvc_print:
 
     sel.0 a0
     inc ; ++a0
-    
+
     ; port 2 (WR) = write serial
     sel.0 imm(2)
     sel.1 t0

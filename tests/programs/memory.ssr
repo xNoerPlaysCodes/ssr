@@ -1,0 +1,38 @@
+; expect: SSR
+; Writes a C string to memory, then prints it with a strlen-style loop.
+@WordSize=64
+@Origin=0x81
+
+entry:
+    sel.0 imm(0x800)
+    sel.1 imm(0x53)  ; 'S'
+    st8
+    sel.0 imm(0x801)
+    st8
+    sel.0 imm(0x802)
+    sel.1 imm(0x52)  ; 'R'
+    st8
+    sel.0 imm(0x803)
+    sel.1 r0
+    st8
+
+    sel.0 a0
+    sel.1 imm(0x800)
+    cpy
+print:
+    sel.0 a0
+    sel.1 t0
+    ld8
+    sel.0 r0
+    cmpeq
+    sel.0 imm(off(done) - 1)
+    beq
+    sel.0 imm(2)
+    out8
+    sel.0 a0
+    inc
+    sel.0 imm(off(print) - 1)
+    b
+done:
+    sel.0 imm(off($) - 1)
+    b

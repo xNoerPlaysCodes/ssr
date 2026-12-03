@@ -1,5 +1,5 @@
 # Preamble
-This document uses the following maybe ambigious terms. To clarify them:
+This document uses the following possibly ambiguous terms. To clarify them:
 - Byte
     - Collection of 8 bits
 - Word
@@ -90,7 +90,7 @@ struct exception_stack {
 Details on this structure are provided in the Exceptions section under the 3rd case
 
 ## Switching CPU Word Size (via swwdsz)
-The CPU starts up in 64-bit mode and can be optionally switched back-and-forth between 32-bit mode and 64-bit mode, ONLY in a privileged state, USUALLY in a bootloader. Upon switching toall registers will be cleared (except PC). This can also be done twice to clear all the registers quickly... I wouldn't recommend that tho.
+The CPU starts up in 64-bit mode and can be optionally switched back-and-forth between 32-bit mode and 64-bit mode, ONLY in a privileged state, USUALLY in a bootloader. Upon switching, all registers will be cleared (except PC). This can also be done twice to clear all the registers quickly... I wouldn't recommend that tho.
 PC, SP, SPC, SSP will have their high 32 bits cleared on switching to 64-bit mode from 32-bit mode, thus when you switch back to 64-bit mode to 32-bit mode, high 32 bits will be zero while low 32 bits will be preserved.
 
 ## Exceptions
@@ -207,7 +207,7 @@ If R/IMM = 1
 |out64*^|Write qword to port|External Hardware|x33|
 |in8*|Read byte from port|External Hardware|x34|
 |in16*|Read word from port|External Hardware|x35|
-|in32*|Read qword from port|External Hardware|x36|
+|in32*|Read dword from port|External Hardware|x36|
 |in64*^|Read qword from port|External Hardware|x37|
 |inc|Increment|Arithmetic|x38|
 |dec|Decrement|Arithmetic|x39|
@@ -321,7 +321,7 @@ Reference MIPS-I Assembly (32-bit)
 ; Conventional uses of registers are ignored
 ; for the sake of simplicity.
 ; Assumptions: str is stored as 32-bit ptr in $1
-           and return value will be in $2
+;              and return value will be in $2
 ; Also 'nop' is a pseudo-instruction for sll $0, $0, 0
 ; Total Program Size = 40 bytes
 strlen:
@@ -368,6 +368,35 @@ InsufficientPrivilegesEx
 Addition is performed of 2 Two's complement integers, ignoring overflow, sign extending any signed operands and zero extending any unsigned operands to the width of the largest operand if necessary.
 #### Exceptions
 ArgumentEx -> arg0 must be a register
+
+### Operand conventions (as implemented by the reference emulator)
+All instructions operate on the arguments last selected with `sel.0` / `sel.1`. Selections persist across instructions until replaced. Values are zero-extended (registers, unsigned immediates) or sign-extended (signed immediates) to the word size. Writing to a register narrower than the word size (e.g. `r1b`) only replaces that part of it. Writing to an immediate argument raises ArgumentEx.
+
+|Instructions|Semantics|
+|------------|---------|
+|add, sub, mul, div|arg0 := arg0 OP arg1, wrapping at the word size. Division by zero raises ArithmeticEx|
+|addo, subo, mulo, divo|As above, but unsigned overflow (carry/borrow) raises ArithmeticEx|
+|inc, dec|arg0 := arg0 ± 1|
+|cpy|arg0 := arg1|
+|cmp\*|Set/clear the FLAGS bit from an **unsigned** comparison of arg0 with arg1|
+|b, beq, ...|If taken, jump to arg0. A register gives an absolute address; an immediate is relative to the address of the next instruction|
+|bl|lr := address of the next instruction, then branch like `b`|
+|and, or, xor|arg0 := arg0 OP arg1|
+|neg|arg0 := ~arg0|
+|sll, srl, sra|arg0 := arg0 shifted by arg1 (mod word size). sra takes the sign from the top bit of the selected register part|
+|sext|Sign-extend the selected part of register arg0 to the full register|
+|push / pop|SP -= WDSZ/8; mem[SP] := arg0 / arg0 := mem[SP]; SP += WDSZ/8|
+|ldN / stN|arg1 := mem[arg0] (N bits, zero-extended) / mem[arg0] := low N bits of arg1|
+|outN / inN|port[arg0] := arg1 / arg1 := port[arg0]. Wrong access size raises InvalidPortAccessSizeEx|
+|xchgsel / xchg|Swap the two selections / swap the values of two registers|
+|swupl|Set PLB|
+|swpl|No-op when privileged; raises InsufficientPrivilegesEx when unprivileged (usable as a syscall gate)|
+|svrg|PC -> SPC, SP -> SSP|
+|sis|IB := (arg0 != 0)|
+
+In SSR-ASM, `off(L)` evaluates to `L` minus the address of the instruction following the `sel` (i.e. the branch itself), which is why branches are written as `sel.0 imm(off(L) - 1)`. Label offsets are encoded as 1 signed byte, so the target must be within -128..127 bytes.
+
+The emulator halts when a `sel.0 imm(off($) - 1); b` style loop jumps back to its own `sel` while interrupts are disabled, since such a loop can never exit.
 
 ## Conventions
 *Syscall calling convention is the same as function calling convention, just put syscall number in SYSID*
@@ -453,7 +482,7 @@ strlen_exit:
 ```
 *Output*
 ```
-FC 08 FE 00 0C FC 01 FE 11 27 2D FE 00 0E FD 81 0D 15 FC 08 38 FC 01 38 FD 81 EC 14 FC 1E 14
+FC 08 FE 00 0C FC 01 FE 11 27 2D FE 00 0E FD 81 0A 15 FC 08 38 FC 01 38 FD 81 E9 14 FC 1E 14
 ```
 
 SSR-ASM also supports:
