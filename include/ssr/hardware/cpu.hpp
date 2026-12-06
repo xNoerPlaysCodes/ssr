@@ -95,11 +95,27 @@ namespace ssr::hw {
                 }
             }
 
-            [[nodiscard]] register_ reg_() noexcept {
+            [[nodiscard]] register_ reg_() const noexcept {
                 return {
                     static_cast<u8>(reg >> 6), 
                     static_cast<u8>(reg & 0b111111)
                 };
+            }
+
+            bool is_imm() const noexcept {
+                switch (type) {
+                    case argument_type::reg:
+                        return false;
+                    default:
+                        return true;
+                }
+            }
+
+            std::optional<bool> imm_signed() const noexcept {
+                if (!is_imm()) {
+                    return std::nullopt;
+                }
+                return this->imm_repr; // 0, 1 : false, true
             }
         };
         
