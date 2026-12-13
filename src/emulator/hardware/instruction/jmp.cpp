@@ -34,7 +34,7 @@ namespace ssr {
     }
     
     void i_cpu_jne(const instruction &ins) noexcept {
-        if (ins.cpu->flags.cneb == 0) {
+        if (ins.cpu->flags.ceb == 1) {
             return;
         }
 
@@ -58,7 +58,7 @@ namespace ssr {
     }
     
     void i_cpu_jge(const instruction &ins) noexcept {
-        if (ins.cpu->flags.cgeb == 0) {
+        if (ins.cpu->flags.cgrb == 0 || ins.cpu->flags.ceb == 0) {
             return;
         }
 
@@ -66,7 +66,7 @@ namespace ssr {
     }
     
     void i_cpu_jle(const instruction &ins) noexcept {
-        if (ins.cpu->flags.cleb == 0) {
+        if (ins.cpu->flags.clsb == 0 || ins.cpu->flags.ceb == 0) {
             return;
         }
 

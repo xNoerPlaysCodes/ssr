@@ -19,17 +19,13 @@ namespace ssr::hw {
         u32 ksp = {};
         struct {
             u8 ib : 1;
-            u8 cleb : 1;
-            u8 cgeb : 1;
-            u8 clsb : 1;
             u8 cgrb : 1;
-            u8 cneb : 1;
+            u8 clsb : 1;
             u8 ceb : 1;
             u8 plb : 1;
 
             constexpr u8 as_u8() const noexcept {
-                return (ib << 7) | (cleb << 6) | (cgeb << 5)
-                    | (clsb << 4) | (cgrb << 3) | (cneb << 2)
+                return (ib << 7) | (clsb << 3) | (cgrb << 2)
                     | (ceb << 1) | plb;
             }
         } flags;

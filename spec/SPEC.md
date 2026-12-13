@@ -31,11 +31,9 @@
 |Bit|Mnemonic|Moniker|Usage|
 |---|--------|-------|-----|
 |7|IB|Interrupt Bit|0=Disabled, 1=Enabled|
-|6|CLEB|Comparison Less than or Equal to Bit|computed from cmp|
-|5|CGEB|Comparison Greater than or Equal to Bit|computed from cmp|
-|4|CLSB|Comparison Less than Bit|computed from cmp|
-|3|CGRB|Comparison Greater than Bit|computed from cmp|
-|2|CNEB|Comparison Not Equal Bit|computed from cmp|
+|6..4|...|...|Reserved|
+|3|CLSB|Comparison Greater than Bit|computed from cmp|
+|2|CGRB|Comparison Not Equal Bit|computed from cmp|
 |1|CEB|Comparison Equal Bit|computed from cmp|
 |0|PLB|Privilege Bit|0=Privileged, 1=Unprivileged|
 
