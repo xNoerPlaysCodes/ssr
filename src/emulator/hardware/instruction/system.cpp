@@ -1,0 +1,110 @@
+#include <ssr/ssr.hpp>
+#include <ssr/hardware/cpu.hpp>
+#include <ssr/hardware/instruction/instruction.hpp>
+
+namespace ssr {
+    void i_cpu_int_(const instruction &ins) noexcept {
+        // TODO: Interrupt
+    }
+
+    void i_cpu_mtcr0(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        u32 value = ins.cpu->r_read(ins.ra);
+        if (!ins.cpu->valid_cr0(value)) {
+            // TODO: Throw exception
+            return;
+        }
+        ins.cpu->cr0 = value;
+    }
+    
+    void i_cpu_mfcr0(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->r_write(ins.ra, ins.cpu->cr0);
+    }
+
+    void i_cpu_mfssp(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->r_write(ins.ra, ins.cpu->ssp);
+    }
+
+    void i_cpu_mfexci(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->r_write(ins.ra, ins.cpu->exci);
+    }
+    
+    void i_cpu_mfhi(const instruction &ins) noexcept {
+        ins.cpu->r_write(ins.ra, ins.cpu->hi);
+    }
+    
+    void i_cpu_mflo(const instruction &ins) noexcept {
+        ins.cpu->r_write(ins.ra, ins.cpu->lo);
+    }
+    
+    void i_cpu_mthi(const instruction &ins) noexcept {
+        ins.cpu->hi = ins.cpu->r_read(ins.ra);
+    }
+    
+    void i_cpu_mtlo(const instruction &ins) noexcept {
+        ins.cpu->lo = ins.cpu->r_read(ins.ra);
+    }
+    
+    void i_cpu_mtksp(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->ksp = ins.cpu->r_read(ins.ra);
+    }
+
+    void i_cpu_cpuid(const instruction &ins) noexcept {
+        ins.cpu->r_write(ins.ra, ins.cpu->cpuid(ins.cpu->r_read(ins.ra)));
+    }
+
+    void i_cpu_ei(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->flags.ib = 1;
+    }
+    
+    void i_cpu_di(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->flags.ib = 0;
+    }
+
+    void i_cpu_iret(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->pc = ins.cpu->spc;
+    }
+
+    void i_cpu_ret(const instruction &ins) noexcept {
+        ins.cpu->pc = ins.cpu->lr;
+    }
+
+    void i_cpu_halt(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        // TODO: HALT
+    }
+}

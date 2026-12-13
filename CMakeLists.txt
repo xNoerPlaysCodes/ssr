@@ -35,7 +35,7 @@ set(COMPILER_FLAGS -Wall -Wextra -Wpedantic
 set(INCLUDE_DIRS include)
 
 file(GLOB_RECURSE INSTRUCTION_SOURCES CONFIGURE_DEPENDS
-    src/instruction/*.cpp
+    src/emulator/hardware/instruction/*.cpp
 )
 
 add_executable(${PROJECT_NAME}emu

@@ -1,8 +1,8 @@
 # ssr
-***S***uper ***S***mall ***R***ISC⁵-*ish* architecture.
+***S***uper ***S***mall ***R***ISC architecture.
 
-An architecture made for decoding and encoding simplicity balancing this with small program sizes.
+An architecture made for super small programs (16 bit wide instructions).
 
-**For context,** strlen (reference/strlen.asm) is only 31 bytes once assembled.
+**For context,** strlen (reference/strlen.asm) is only 18 bytes once assembled.
 
 The specification for SSR can be found in SPEC.md

@@ -1,126 +1,47 @@
+#include <ssr/ssr.hpp>
 #include <ssr/hardware/cpu.hpp>
 #include <ssr/hardware/instruction/instruction.hpp>
 
 namespace ssr {
-    void i_cpu_cmpeq(hw::cpu *cpu) noexcept {
-        auto arg0 = cpu->istate.args[0];
-        auto arg1 = cpu->istate.args[1];
+    void i_cpu_cmp(const instruction &ins) noexcept {
+        u32 a = ins.cpu->r_read(ins.ra);
+        u32 b = ins.cpu->r_read(ins.rb);
 
-        u64 a, b;
-        if (cpu->istate.wdsz == hw::cpu::word_size::_32) { 
-            a = arg0.value<u32>();
-            b = arg1.value<u32>();
-            a = { (u32)1 };
-            a = { static_cast<u32>(1) };
-        } else {
-            a = arg0.value<u64>();
-            b = arg1.value<u64>();
-        }
+        i32 s_a = std::bit_cast<i32>(a);
+        i32 s_b = std::bit_cast<i32>(b);
 
-        if (a == b) {
-            cpu->hwreg.flags |= (1 << 1);
-        } else {
-            cpu->hwreg.flags &= ~(1 << 1);
-        }
-    }
-    
-    void i_cpu_cmpneq(hw::cpu *cpu) noexcept {
-        auto arg0 = cpu->istate.args[0];
-        auto arg1 = cpu->istate.args[1];
+        ins.cpu->flags.ceb = a == b;
+        ins.cpu->flags.cneb = a != b;
 
-        u64 a, b;
-        if (cpu->istate.wdsz == hw::cpu::word_size::_32) { 
-            a = arg0.value<u32>();
-            b = arg1.value<u32>();
-        } else {
-            a = arg0.value<u64>();
-            b = arg1.value<u64>();
-        }
-
-        if (a != b) {
-            cpu->hwreg.flags |= (1 << 2);
-        } else {
-            cpu->hwreg.flags &= ~(1 << 2);
-        }
-    }
-    
-    void i_cpu_cmpgr(hw::cpu *cpu) noexcept {
-        auto arg0 = cpu->istate.args[0];
-        auto arg1 = cpu->istate.args[1];
-
-        u64 a, b;
-        if (cpu->istate.wdsz == hw::cpu::word_size::_32) { 
-            a = arg0.value<u32>();
-            b = arg1.value<u32>();
-        } else {
-            a = arg0.value<u64>();
-            b = arg1.value<u64>();
-        }
-
-        if (a > b) {
-            cpu->hwreg.flags |= (1 << 3);
-        } else {
-            cpu->hwreg.flags &= ~(1 << 3);
-        }
+        ins.cpu->flags.clsb = s_a < s_b;
+        ins.cpu->flags.cgrb = s_a > s_b;
+        ins.cpu->flags.cleb = s_a <= s_b;
+        ins.cpu->flags.cgeb = s_a >= s_b;
     }
 
-    void i_cpu_cmpls(hw::cpu *cpu) noexcept {
-        auto arg0 = cpu->istate.args[0];
-        auto arg1 = cpu->istate.args[1];
+    void i_cpu_cmpu(const instruction &ins) noexcept {
+        u32 a = ins.cpu->r_read(ins.ra);
+        u32 b = ins.cpu->r_read(ins.rb);
 
-        u64 a, b;
-        if (cpu->istate.wdsz == hw::cpu::word_size::_32) { 
-            a = arg0.value<u32>();
-            b = arg1.value<u32>();
-        } else {
-            a = arg0.value<u64>();
-            b = arg1.value<u64>();
-        }
+        ins.cpu->flags.ceb = a == b;
+        ins.cpu->flags.cneb = a != b;
 
-        if (a < b) {
-            cpu->hwreg.flags |= (1 << 4);
-        } else {
-            cpu->hwreg.flags &= ~(1 << 4);
-        }
+        ins.cpu->flags.clsb = a < b;
+        ins.cpu->flags.cgrb = a > b;
+        ins.cpu->flags.cleb = a <= b;
+        ins.cpu->flags.cgeb = a >= b;
     }
-    
-    void i_cpu_cmpgreq(hw::cpu *cpu) noexcept {
-        auto arg0 = cpu->istate.args[0];
-        auto arg1 = cpu->istate.args[1];
 
-        u64 a, b;
-        if (cpu->istate.wdsz == hw::cpu::word_size::_32) { 
-            a = arg0.value<u32>();
-            b = arg1.value<u32>();
-        } else {
-            a = arg0.value<u64>();
-            b = arg1.value<u64>();
-        }
+    void i_cpu_cmpi(const instruction &ins) noexcept {
+        u32 a = ins.cpu->r_read(ins.ra);
+        u32 se_imm = se_16_32(se_8_16(ins.i_imm));
 
-        if (a >= b) {
-            cpu->hwreg.flags |= (1 << 5);
-        } else {
-            cpu->hwreg.flags &= ~(1 << 5);
-        }
-    }
-    
-    void i_cpu_cmplseq(hw::cpu *cpu) noexcept {
-        auto arg0 = cpu->istate.args[0];
-        auto arg1 = cpu->istate.args[1];
+        ins.cpu->flags.ceb = a == se_imm;
+        ins.cpu->flags.cneb = a != se_imm;
 
-        u64 a, b;
-        if (cpu->istate.wdsz == hw::cpu::word_size::_32) { 
-            a = arg0.value<u32>();
-            b = arg1.value<u32>();
-        } else {
-            a = arg0.value<u64>();
-            b = arg1.value<u64>();
-        }
-
-        if (a <= b) {
-            cpu->hwreg.flags |= (1 << 6);
-        } else {
-            cpu->hwreg.flags &= ~(1 << 6);
-        }
+        ins.cpu->flags.clsb = a < se_imm;
+        ins.cpu->flags.cgrb = a > se_imm;
+        ins.cpu->flags.cleb = a <= se_imm;
+        ins.cpu->flags.cgeb = a >= se_imm;
     }
 }

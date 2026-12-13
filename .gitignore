@@ -29,3 +29,5 @@ windeps/
 ignore_dir/*
 
 cmake-build*
+
+vibe*

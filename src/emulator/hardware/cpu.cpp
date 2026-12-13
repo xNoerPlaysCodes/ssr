@@ -1,219 +1,185 @@
-#include "ssr/ssr.hpp"
-#include <exception>
-#include <spdlog/spdlog.h>
+#include "nutils/types.hpp"
+#include "ssr/hardware/instruction/instruction.hpp"
 #include <ssr/hardware/cpu.hpp>
-#include <ssr/hardware/instruction/instruction.hpp>
-#include <ssr/assert.hpp>
+#include <unordered_map>
+#include <array>
 
 namespace ssr::hw {
-    cpu::cpu(size_t mem_size) noexcept {
-        mem.resize(mem_size);
-        pc.as_64 = ssr::reset_vector; 
+    cpu::cpu(u8 *mem, u32 sz) noexcept
+        : memory(mem)
+        , memory_sz(sz)
+    {}
+
+    u16 cpu::fetch() noexcept {
+        return memory[pc] | (memory[pc + 1] << 8);
     }
 
-    u8 cpu::fetch() noexcept {
-        if (istate.wdsz == word_size::_64) {
-            return mem.at(pc.as_64++);
-        } else {
-            return mem.at(pc.as_32++);
+    i_cpu_handler cpu::decode_extra(const instruction &ins) noexcept {
+        switch (ins.rd) {
+            default:
+                return std::array<i_cpu_handler, 16> {
+                    i_cpu_cmp,
+                    i_cpu_cmpu,
+                    nullptr,
+                    i_cpu_je,
+                    i_cpu_jne,
+                    i_cpu_jgr,
+                    i_cpu_jls,
+                    i_cpu_jge,
+                    i_cpu_jle,
+                    i_cpu_in,
+                    i_cpu_out,
+                    i_cpu_xchg,
+                    i_cpu_stm,
+                    i_cpu_sll,
+                    i_cpu_srl,
+                    i_cpu_sra,
+                }[ins.rd];
+            case 0x2:
+                switch (ins.rb) {
+                    default:
+                        return std::array<i_cpu_handler, 15>{
+                            i_cpu_sextb,
+                            i_cpu_sexth,
+                            i_cpu_jmpr,
+                            i_cpu_jalr,
+                            i_cpu_int_,
+                            i_cpu_mtcr0,
+                            i_cpu_mfcr0,
+                            i_cpu_mfssp,
+                            i_cpu_mfexci,
+                            i_cpu_mfhi,
+                            i_cpu_mthi,
+                            i_cpu_mflo,
+                            i_cpu_mtlo,
+                            i_cpu_mtksp,
+                            i_cpu_cpuid,
+                        }[ins.rb];
+                    case 0xF:
+                        return std::array<i_cpu_handler, 6>{
+                            i_cpu_ei,
+                            i_cpu_di,
+                            i_cpu_iret,
+                            i_cpu_ret,
+                            i_cpu_halt,
+                            i_cpu_nop,
+                        }[ins.ra];
+                }
+                break;
         }
     }
 
-    bool cpu::plb() const noexcept {
-        return hwreg.flags & (1 << 0);
+    i_cpu_handler cpu::decode_extra2(const instruction &ins) noexcept {
+        return std::array<i_cpu_handler, 8> {
+            i_cpu_modinsbhv,
+            i_cpu_not,
+            i_cpu_neg,
+            i_cpu_mul,
+            i_cpu_div,
+            i_cpu_divu,
+            i_cpu_clz,
+            i_cpu_popcnt,
+        }[ins.rd];
     }
 
-    void cpu::pc_write(u64 address) noexcept {
-        if (istate.wdsz == word_size::_64) {
-            pc.as_64 = address;
-        } else {
-            pc.as_32 = address & 0xFFFF'FFFF;
-        }
-    }
+    void cpu::fde_cycle() noexcept {
+        while (true) {
+            u16 op = fetch();
+            instruction ins;
+            ins.cpu = this;
+            ins.it_rt_bit = op >> 15;
+            ins.opcode = (op >> 12) & 0b111;
+            ins.rd = (op >> 8) & 0xF;
+            ins.rb = (op >> 4) & 0xF;
+            ins.ra = op & 0xF;
+            ins.i_reg = (op >> 8) & 0xF;
+            ins.i_imm = op & 0xFF;
+            ins.j_off = op & 0xFFF;
 
-    u64 cpu::pc_read() noexcept {
-        if (istate.wdsz == word_size::_64) {
-            return pc.as_64;
-        } else {
-            return pc.as_32;
-        }
-    }
+            i_cpu_handler handler = nullptr;
 
-    void cpu::save_regs() noexcept {
-        hwreg.spc = pc;
-        if (istate.wdsz == word_size::_64) {
-            hwreg.ssp.as_64 = iregs.as_64[31];
-        } else {
-            hwreg.ssp.as_32 = iregs.as_32[31];
-        }
-    }
+            const std::unordered_map<u8, i_cpu_handler> opcode_map = {
+                { 0b010, i_cpu_add },
+                { 0b011, i_cpu_sub },
+                { 0b100, i_cpu_ldm },
+                { 0b101, i_cpu_and },
+                { 0b110, i_cpu_or },
+                { 0b111, i_cpu_xor },
+            }; 
 
-    void cpu::restore_regs() noexcept {
-        pc = hwreg.spc;
-        if (istate.wdsz == word_size::_64) {
-            iregs.as_64[31] = hwreg.ssp.as_64;
-        } else {
-            iregs.as_32[31] = hwreg.ssp.as_32;
-        }
-    }
-
-    u64 cpu::exc_vector(exception_id eid) noexcept {
-        u8 id = static_cast<u8>(eid);
-        if (istate.wdsz == word_size::_64) {
-            u64 base = ssr::exc_vector + id * 8;
-            return le_combine(std::array<u8, 8>{
-                mem.at(base),
-                mem.at(base+1),
-                mem.at(base+2),
-                mem.at(base+3),
-                mem.at(base+4),
-                mem.at(base+5),
-                mem.at(base+6),
-                mem.at(base+7)
-            });
-        } else {
-            u64 base = ssr::exc_vector + id * 8;
-            return le_combine(std::array<u8, 4>{
-                mem.at(base),
-                mem.at(base+1),
-                mem.at(base+2),
-                mem.at(base+3),
-            });
-        }
-    }
-
-    void cpu::exception(exception_id id) noexcept {
-        if (plb() == plb_state::unprivileged) {
-            save_regs();
-            // Set Ex.PLB
-            hwreg.exception |= (1 << 3);
-            // Unset PLB
-            hwreg.flags &= ~(1 << 0);
-            // Unset Ex.STATE
-            hwreg.exception &= ~(1 << 2);
-            pc_write(exc_vector(id));
-        } else {
-            if ((hwreg.exception & (1 << hwreg.exception)) == 0) {
-                spdlog::warn("Ignoring nested exception");
-                return;
-            }
-
-            // Unset Ex.PLB
-            hwreg.exception &= ~(1 << 3);
-            // Unset Ex.STATE
-            hwreg.exception &= ~(1 << 2);
-            pc_write(exc_vector(id));
-        }
-    }
-
-    void cpu::exreturn() noexcept {
-        if (hwreg.exception & (1 << 3)) {
-            hwreg.flags |= (1 << 0);
-        } else {
-            hwreg.flags &= ~(1 << 0);
-        }
-
-        restore_regs();
-
-        hwreg.exception |= (1 << 2);
-    }
-
-    std::array<i_cpu_handler, 64> opcode_dispatch_table = {
-#define CATI(x, y) x##y
-#define CAT(x, y) CATI(x, y)
-#define X(a) CAT(i_cpu_, a),
-#include <ssr/hardware/instruction/list.h>
-#undef X
-#undef CAT
-#undef CATI
-    };
-
-    u16 cpu::le_combine(u8 lo, u8 hi) noexcept {
-        return (hi << 8) | lo;
-    }
-
-    u32 cpu::le_combine(std::array<u8, 4> n) noexcept {
-        return (n[3] << 24) | (n[2] << 16) | (n[1] << 8) | n[0];
-    }
-
-    u64 cpu::le_combine(std::array<u8, 8> n) noexcept {
-        return (static_cast<u64>(n[7]) << 56) | 
-            (static_cast<u64>(n[6]) << 48) | 
-            (static_cast<u64>(n[5]) << 40) | 
-            (static_cast<u64>(n[4]) << 32) |
-            (n[3] << 24) | 
-            (n[2] << 16) | 
-            (n[1] << 8) | 
-            n[0];
-    }
-
-    void cpu::fde_cycle(u64 n) noexcept {
-        if (n == 0) {
-            n = std::numeric_limits<u64>::max();
-        }
-
-        while (n--) {
-            u8 opcode = fetch();
-            switch (opcode) {
-                case 0b111111'00:
-                case 0b111111'01:
-                case 0b111111'10:
-                case 0b111111'11:
-                {
-                    u8 sel_n = (opcode >> 1) & 0b1;
-                    u8 rimm = opcode & 0b1;
-                    auto &arg = istate.args[sel_n];
-
-                    if (rimm == 0) {
-                        // Register
-                        u8 regsel = fetch();
-                        arg.regwidth = (regsel >> 6) & 0b11;
-                        arg.reg = regsel & 0b111111;
-                        arg.type = argument_type::reg;
-                    } else {
-                        u8 immwidth = fetch();
-                        u8 bytes_to_read = immwidth & 0x7F;
-
-                        // dream code here
-                        switch (bytes_to_read) {
-                            case 1:
-                                arg.imm8 = fetch();
-                                arg.type = argument_type::imm8;
-                                break;
-                            case 2:
-                                arg.imm16 = le_combine(fetch(), fetch());
-                                arg.type = argument_type::imm16;
-                                break;
-                            case 4:
-                                arg.imm32 = le_combine(std::array<u8, 4>{fetch(), fetch(), fetch(), fetch()});
-                                arg.type = argument_type::imm32;
-                                break;
-                            case 8:
-                                arg.imm64 = le_combine(std::array<u8, 8>{fetch(), fetch(), fetch(), fetch(), fetch(), fetch(), fetch(), fetch()});
-                                arg.type = argument_type::imm64;
-                                break;
-                        }
-
-                        arg.imm_repr = (immwidth >> 7) & 0b1;
-                    }
+            switch (ins.opcode) {
+                case 0b000:
+                    handler = decode_extra(ins);
                     break;
-                }
-                case 0x01:
-                {
-                    spdlog::error("Prefix unimplemented: {:02X}", opcode);
-                    std::terminate();
-                }
-                case 0x02:
-                {
-                    spdlog::error("Prefix unimplemented: {:02X}", opcode);
-                    std::terminate();
-                }
+                case 0b001:
+                    handler = decode_extra2(ins);
+                    break;
                 default:
-                {
-                    opcode_dispatch_table[opcode](this);
-                    break;
-                }
+                    handler = opcode_map.at(ins.opcode);
             }
+
+            handler(ins);
         }
+    }
+
+    bool cpu::ensure_privileged() noexcept {
+        if (flags.plb == 0) {
+            return true;
+        } else {
+            // TODO: Throw exception
+            return false;
+        }
+    }
+
+    u32 cpu::m_read32(u32 addr) noexcept {
+        return memory[addr] | (memory[addr + 1] << 8) | (memory[addr + 2] << 16) | (memory[addr + 3] << 24);
+    }
+
+    u16 cpu::m_read16(u32 addr) noexcept {
+        return memory[addr] | (memory[addr + 1] << 8);
+    }
+
+    u8 cpu::m_read8(u32 addr) noexcept {
+        return memory[addr];
+    }
+    
+    void cpu::m_write32(u32 addr, u32 value) noexcept {
+        memory[addr] = value & 0xFF;
+        memory[addr + 1] = (value >> 8) & 0xFF;
+        memory[addr + 2] = (value >> 16) & 0xFF;
+        memory[addr + 3] = (value >> 24) & 0xFF;
+    }
+
+    void cpu::m_write16(u32 addr, u16 value) noexcept {
+        memory[addr] = value & 0xFF;
+        memory[addr + 1] = (value >> 8) & 0xFF;
+    }
+
+    void cpu::m_write8(u32 addr, u8 value) noexcept {
+        memory[addr] = value;
+    }
+    
+    u32 cpu::p_read32(u32 port) noexcept {
+        return 0;
+    }
+
+    u16 cpu::p_read16(u32 port) noexcept {
+        return 0;
+    }
+
+    u8 cpu::p_read8(u32 port) noexcept {
+        return 0;
+    }
+    
+    void cpu::p_write32(u32 port, u32 value) noexcept {}
+    void cpu::p_write16(u32 port, u16 value) noexcept {}
+    void cpu::p_write8(u32 port, u8 value) noexcept {}
+
+    bool cpu::valid_cr0(u32 value) noexcept {
+        return true;
+    }
+
+    u32 cpu::cpuid(u32 arg) noexcept {
+        return 0xFFFF'FFFF;
     }
 }

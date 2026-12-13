@@ -1,0 +1,21 @@
+#include <ssr/ssr.hpp>
+#include <ssr/hardware/cpu.hpp>
+#include <ssr/hardware/instruction/instruction.hpp>
+
+namespace ssr {
+    void i_cpu_sll(const instruction &ins) noexcept {
+        u32 val = ins.cpu->r_read(ins.rb);
+        ins.cpu->r_write(ins.rb, val << ins.ra /* field:ra */);
+    }
+
+    void i_cpu_srl(const instruction &ins) noexcept {
+        u32 val = ins.cpu->r_read(ins.rb);
+        ins.cpu->r_write(ins.rb, val >> ins.ra /* field:ra */);
+    }
+    
+    void i_cpu_sra(const instruction &ins) noexcept {
+        i32 val = std::bit_cast<i32>(ins.cpu->r_read(ins.rb)); 
+        val >>= ins.ra; // field:ra 
+        ins.cpu->r_write(ins.rb, std::bit_cast<u32>(val));
+    }
+}
