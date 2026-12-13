@@ -6,7 +6,12 @@ namespace ssr {
         struct cpu;
     }
 
+    struct instruction;
+
+    using i_cpu_handler = void(*)(const instruction &ins) noexcept;
+    
     struct instruction {
+        i_cpu_handler handler = nullptr;
         hw::cpu *cpu = nullptr;
         u8 it_rt_bit : 1;
         u8 opcode : 3;
@@ -17,8 +22,6 @@ namespace ssr {
         u8 i_imm;
         u16 j_off : 12;
     };
-
-    using i_cpu_handler = void(*)(const instruction &ins) noexcept;
 
 #define CATI(x, y) x##y
 #define CAT(x, y) CATI(x, y)

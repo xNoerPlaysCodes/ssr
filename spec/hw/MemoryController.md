@@ -13,13 +13,13 @@ x00
 ### Width
 W: 8-bit
 
-R: 16-bit
+R: 32-bit
 ### Type
 RW
 ### Description
 W: Write 0 to Initialize DRAM, other values are ignored
 
-R: Returns 0 if DRAM is not ready, usable memory size in megabytes otherwise
+R: Returns 0 if DRAM is not ready, usable memory size in bytes otherwise
 
 # Routines
 ## Initializing DRAM

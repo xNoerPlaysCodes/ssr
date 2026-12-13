@@ -2,9 +2,14 @@
 
 #include "nutils/types.hpp"
 #include "spdlog/spdlog.h"
+#include "ssr/hardware/hw.hpp"
 #include "ssr/hardware/instruction/instruction.hpp"
+#include "ssr/hardware/memory_controller.hpp"
+#include <optional>
+#include <unordered_map>
 namespace ssr::hw {
     struct cpu {
+        std::optional<u32> pending_interrupt_vec = std::nullopt;
         u8 *memory = nullptr;
         u32 memory_sz = {};
         u32 iregs[16] = {};
@@ -17,6 +22,7 @@ namespace ssr::hw {
         u32 lo = {};
         u32 lr = {};
         u32 ksp = {};
+        std::optional<bool> mib_old_ib_state = std::nullopt;
         struct {
             u8 ib : 1;
             u8 cgrb : 1;
@@ -24,11 +30,28 @@ namespace ssr::hw {
             u8 ceb : 1;
             u8 plb : 1;
 
-            constexpr u8 as_u8() const noexcept {
+            constexpr u8 read() const noexcept {
                 return (ib << 7) | (clsb << 3) | (cgrb << 2)
                     | (ceb << 1) | plb;
             }
+
+            constexpr void write(u8 value) noexcept {
+                ib = value >> 7;
+                clsb = (value >> 3) & 0b1;
+                cgrb = (value >> 2) & 0b1;
+                ceb = (value >> 1) & 0b1;
+                plb = value & 0b1;
+            }
         } flags;
+
+        hw::memory_controller memory_controller;
+
+        std::unordered_map<u32, pmio_read8_f> pmio_read8_map;
+        std::unordered_map<u32, pmio_read16_f> pmio_read16_map;
+        std::unordered_map<u32, pmio_read32_f> pmio_read32_map;
+        std::unordered_map<u32, pmio_write8_f> pmio_write8_map;
+        std::unordered_map<u32, pmio_write16_f> pmio_write16_map;
+        std::unordered_map<u32, pmio_write32_f> pmio_write32_map;
 
         enum class bhv_class : u8 {
             access_width = 1,
@@ -77,11 +100,17 @@ namespace ssr::hw {
             ssp = r_read(15);
         }
 
+        void request_exception(u32 id) noexcept;
+        void iret() noexcept;
+
         i_cpu_handler decode_extra(const instruction &ins) noexcept;
         i_cpu_handler decode_extra2(const instruction &ins) noexcept;
 
         u16 fetch() noexcept;
-        void fde_cycle() noexcept;
+        instruction decode(u16 op) noexcept;
+        void execute(const instruction &ins) noexcept;
+
+        void run(u64 n = 0) noexcept;
 
         u32 m_read32(u32 addr) noexcept;
         u16 m_read16(u32 addr) noexcept;

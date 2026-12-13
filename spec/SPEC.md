@@ -84,7 +84,7 @@ Immediate:
 |110|OR|Bitwise OR|
 |111|XOR|Bitwise XOR|
 ### EXTRA
-Use field rD as index
+Use field rD as index, rB & rA as arguments
 |Opcode|Moniker|Usage|
 |------|-------|-----|
 |x0|CMP|Compare|
@@ -104,7 +104,7 @@ Use field rD as index
 |xE|SRL|Shift Right Logical|
 |xF|SRA|Shift Right Arithmetic|
 
-#### DST = 010
+#### DST = 0010
 Use field rB as index, rA as argument
 |Opcode|Moniker|Usage|
 |------|-------|-----|
@@ -138,7 +138,7 @@ Use field rA as index
 |x6..xF|...|Reserved|
 
 ### EXTRA2
-Use field rD as index
+Use field rD as index, rA & rB as arguments
 |Opcode|Moniker|Usage|
 |------|-------|-----|
 |x0|MODINSBHV|Modify NEXT Instruction Behaviour|
@@ -149,7 +149,21 @@ Use field rD as index
 |x5|DIVU|Divide unsigned (REM=HI, QUT=LO) = rB / rA|
 |x6|CLZ|Count Leading Zeroes of rA, into rB|
 |x7|POPCNT|Population Count of rA, into rB|
-|x8..xF|...|Reserved|
+|x8|SLLV|Shift Left Logical Variable|
+|x9|SRLV|Shift Right Logical Variable|
+|xA|SRAV|Shift Right Arithmetic Variable|
+|xB..xE|...|Reserved|
+|xF|...|Given below|
+
+#### rD = 1111
+Use field rB as index, rA as argument
+|Opcode|Moniker|Usage|
+|------|-------|-----|
+|x0|MTFLAGS|Move To FLAGS|
+|x1|MFFLAGS|Move From FLAGS|
+|x3|MTLR|Move To LR|
+|x4|MFLR|Move From LR|
+|x5..xF|...|Reserved|
 
 ## I-Type
 |Opcode|Moniker|Usage|

@@ -1,33 +1,166 @@
 ; TODO: Proper placement
 
+IVT:
+    .word int_prologue ; TODO: repeat this...
+
+    .zero(2048 - 2) ; (*2 bytes) For IVT
+
+jmp _entry
+
+str_hello_world: .asciz "Hello, SSR!"
+str_int_recv: .asciz "Interrupt recieved!"
+
 _entry:
+    li %sp, $0x3FFF ; Temporary stack
     jal dram_init
+    xor %r1, %r1, %r1
+    li %r1, str_hello_world
+    jal fwsvc_print
 hang:
     jmp hang
 
 dram_init:
     modinsbhv #width:8
-    out %r0, %r0
-dram_init_check:
+    out %r0, %r0 ; Request DRAM Initialize
+.L0:
     modinsbhv #width:16
-    in %r7, %r0
-    cmp %r7, %r0
-    je dram_init_check
-dram_init_check_exit:
+    in %r7, %r0 ; Read port 0
+    cmp %r7, %r0 ; Check if 0 (0 == not ready yet)
+    je .L0
+.L1:
     modinsbhv #width:16
-    in %r6, %r0
+    in %r6, %r0 ; Return amount of bytes of RAM available
     ret
 
 fwsvc_print:
+.L2:
     modinsbhv #width:8
-    ldm %r7, [%r1, $0]
-    cmp %r7, %r0
-    je fwsvc_print_exit
-    addi %r1, $1
+    ldm %r7, [%r1, $0] ; r7 = *r1
+    cmp %r7, %r0 ; ? (r7 == 0)
+    je .L3
+
+    addi %r1, $1 ; ++r1
+    xor %r8, %r8, %r8 ; clr %r8
+    li %r8, $2 ; %r8 = 2
     modinsbhv #width:8
-    xor %r8, %r8, %r8
-    cpyi0 %r8, $2
-    out %r8, %r7
-    jmp fwsvc_print
-fwsvc_print_exit:
+    out %r8, %r7 ; port[r8] = r7
+    jmp .L2
+.L3:
     ret
+
+int_prologue:
+    ; Hardware:
+    ; SP -> SSP
+    ; PC -> SPC
+    ; Interrupts are disabled
+
+    ; Save GPRs
+    stm [%sp], %r1
+    addi %sp, $-4
+    stm [%sp], %r2
+    addi %sp, $-4
+    stm [%sp], %r3
+    addi %sp, $-4
+    stm [%sp], %r4
+    addi %sp, $-4
+    stm [%sp], %r5
+    addi %sp, $-4
+    stm [%sp], %r6
+    addi %sp, $-4
+    stm [%sp], %r7
+    addi %sp, $-4
+    stm [%sp], %r8
+    addi %sp, $-4
+    stm [%sp], %r9
+    addi %sp, $-4
+    stm [%sp], %r10
+    addi %sp, $-4
+    stm [%sp], %r11
+    addi %sp, $-4
+    stm [%sp], %r12
+    addi %sp, $-4
+    stm [%sp], %r13
+    addi %sp, $-4
+    stm [%sp], %r14
+    addi %sp, $-4
+
+    ; Save LR
+    mflr %r11
+    stm [%sp], %r11
+    addi %sp, $-4
+
+    ; Save FLAGS
+    mfflags %r11
+    stm [%sp], %r11
+    addi %sp, $-4
+
+    ; Save HI
+    mfhi %r11
+    stm [%sp], %r11
+    addi %sp, $-4
+   
+    ; Save LO
+    mflo %r11
+    stm [%sp], %r11
+    addi %sp, $-4
+
+    ; Low 10 bits contain exception ID
+    mfexci %r11
+    xor %r12, %r12, %r12 ; Clear r12
+    li %r12, $0x3FF ; Load AND immediate
+    and %r12, %r11, %r12 ; AND it for low 10 bits -> r12
+
+    li %r11, $0x2000 ; Load IVT2 base
+    li %r13, $4
+    mul %r12, %r13 ; Scale exception ID by 4
+    mflo %r12
+    add %r12, %r12, %r11 ; Add scaled to IVT2 base
+    ldm %r12, [%r12, $0] ; Load memory at offset [IVT2Base + ScaledEID]
+    jalr %r12 ; Jump to the memory
+    jmp int_ret ; Return from interrupt
+
+int_ret:
+    ; Restore regssss
+    ldm %r11, [%sp, $0]
+    mthi %r11
+    
+    ldm %r11, [%sp, $1]
+    mtlo %r11
+    
+    ldm %r11, [%sp, $2]
+    mtflags %r11
+    
+    ldm %r11, [%sp, $3]
+    mtlr %r11
+
+    addi %sp, $16
+
+    ldm %r14, [%sp, $0]
+    ldm %r13, [%sp, $1]
+    ldm %r12, [%sp, $2]
+    ldm %r11, [%sp, $3]
+    ldm %r10, [%sp, $4]
+    ldm %r9, [%sp, $5]
+    ldm %r8, [%sp, $6]
+    ldm %r7, [%sp, $7]
+    ldm %r6, [%sp, $8]
+    ldm %r5, [%sp, $9]
+    ldm %r4, [%sp, $10]
+    ldm %r3, [%sp, $11]
+    ldm %r2, [%sp, $12]
+    ldm %r1, [%sp, $13]
+    iret
+    ; Hardware:
+    ; SSP -> SP
+    ; SPC -> PC
+    ; Interrupts are re-enabled
+
+int0_body:
+    li %r1, str_int_recv
+    jal fwsvc_print
+    ret
+
+.org = 0x2000
+IVT2:
+    .word int0_body
+    .zero(2048 - 2)

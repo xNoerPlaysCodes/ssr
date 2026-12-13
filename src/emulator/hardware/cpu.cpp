@@ -1,4 +1,5 @@
 #include "nutils/types.hpp"
+#include "spdlog/spdlog.h"
 #include "ssr/hardware/instruction/instruction.hpp"
 #include <ssr/hardware/cpu.hpp>
 #include <unordered_map>
@@ -8,10 +9,20 @@ namespace ssr::hw {
     cpu::cpu(u8 *mem, u32 sz) noexcept
         : memory(mem)
         , memory_sz(sz)
-    {}
+    {
+        pmio_read32_map[0x0] = [&]() -> u32 {
+            return memory_controller.read32();
+        };
+
+        pmio_write8_map[0x0] = [&](u8 value) -> void {
+            memory_controller.write8(value);
+        };
+    }
 
     u16 cpu::fetch() noexcept {
-        return memory[pc] | (memory[pc + 1] << 8);
+        u16 op = memory[pc] | (memory[pc + 1] << 8);
+        pc += 2;
+        return op;
     }
 
     i_cpu_handler cpu::decode_extra(const instruction &ins) noexcept {
@@ -70,55 +81,111 @@ namespace ssr::hw {
     }
 
     i_cpu_handler cpu::decode_extra2(const instruction &ins) noexcept {
-        return std::array<i_cpu_handler, 8> {
-            i_cpu_modinsbhv,
-            i_cpu_not,
-            i_cpu_neg,
-            i_cpu_mul,
-            i_cpu_div,
-            i_cpu_divu,
-            i_cpu_clz,
-            i_cpu_popcnt,
-        }[ins.rd];
+        switch (ins.rd) {
+            default:
+                return std::array<i_cpu_handler, 11> {
+                    i_cpu_modinsbhv,
+                    i_cpu_not,
+                    i_cpu_neg,
+                    i_cpu_mul,
+                    i_cpu_div,
+                    i_cpu_divu,
+                    i_cpu_clz,
+                    i_cpu_popcnt,
+                    i_cpu_sllv,
+                    i_cpu_srlv,
+                    i_cpu_srav
+                }[ins.rd];
+            case 0xF:
+                return std::array<i_cpu_handler, 2> {
+                    i_cpu_mtflags,
+                    i_cpu_mfflags
+                }[ins.rb];
+        }
     }
 
-    void cpu::fde_cycle() noexcept {
-        while (true) {
-            u16 op = fetch();
-            instruction ins;
-            ins.cpu = this;
-            ins.it_rt_bit = op >> 15;
-            ins.opcode = (op >> 12) & 0b111;
-            ins.rd = (op >> 8) & 0xF;
-            ins.rb = (op >> 4) & 0xF;
-            ins.ra = op & 0xF;
-            ins.i_reg = (op >> 8) & 0xF;
-            ins.i_imm = op & 0xFF;
-            ins.j_off = op & 0xFFF;
+    void cpu::request_exception(u32 id) noexcept {
+        if (id > 1024) {
+            spdlog::error("{0} or 0x{0:02X} is too high of an exception ID!", id);
+            std::terminate();
+        }
 
-            i_cpu_handler handler = nullptr;
+        if (flags.ib == 0) {
+            return;
+        }
 
-            const std::unordered_map<u8, i_cpu_handler> opcode_map = {
-                { 0b010, i_cpu_add },
-                { 0b011, i_cpu_sub },
-                { 0b100, i_cpu_ldm },
-                { 0b101, i_cpu_and },
-                { 0b110, i_cpu_or },
-                { 0b111, i_cpu_xor },
-            }; 
+        ssp = r_read(15);
+        spc = pc;
 
-            switch (ins.opcode) {
-                case 0b000:
-                    handler = decode_extra(ins);
-                    break;
-                case 0b001:
-                    handler = decode_extra2(ins);
-                    break;
-                default:
-                    handler = opcode_map.at(ins.opcode);
+        r_write(15, ksp);
+        pc = m_read32(id * sizeof(u32));
+
+        flags.ib = 0;
+    }
+
+    void cpu::iret() noexcept {
+        pc = spc;
+        r_write(15, ssp);
+        flags.ib = 1;
+    }
+
+    instruction cpu::decode(u16 op) noexcept {
+        instruction ins;
+        ins.cpu = this;
+        ins.it_rt_bit = op >> 15;
+        ins.opcode = (op >> 12) & 0b111;
+        ins.rd = (op >> 8) & 0xF;
+        ins.rb = (op >> 4) & 0xF;
+        ins.ra = op & 0xF;
+        ins.i_reg = (op >> 8) & 0xF;
+        ins.i_imm = op & 0xFF;
+        ins.j_off = op & 0xFFF;
+
+        i_cpu_handler handler = nullptr;
+
+        const std::unordered_map<u8, i_cpu_handler> opcode_map = {
+            { 0b010, i_cpu_add },
+            { 0b011, i_cpu_sub },
+            { 0b100, i_cpu_ldm },
+            { 0b101, i_cpu_and },
+            { 0b110, i_cpu_or },
+            { 0b111, i_cpu_xor },
+        }; 
+
+        switch (ins.opcode) {
+            case 0b000:
+                handler = decode_extra(ins);
+                break;
+            case 0b001:
+                handler = decode_extra2(ins);
+                break;
+            default:
+                handler = opcode_map.at(ins.opcode);
+                break;
+        }
+
+        ins.handler = handler;
+        return ins;
+    }
+
+    void cpu::execute(const instruction &ins) noexcept {
+        ins.handler(ins);
+    }
+
+    void cpu::run(u64 n) noexcept {
+        if (n == 0) {
+            n = std::numeric_limits<u64>::max();
+        }
+
+        while (n--) {
+            if (pending_interrupt_vec != std::nullopt) {
             }
+            u16 op = fetch();
 
-            handler(ins);
+            execute(decode(op));
+
+            flags.ib = mib_old_ib_state.value();
+            mib_old_ib_state = std::nullopt;
         }
     }
 
@@ -160,20 +227,28 @@ namespace ssr::hw {
     }
     
     u32 cpu::p_read32(u32 port) noexcept {
-        return 0;
+        return pmio_read32_map.at(port)();
     }
 
     u16 cpu::p_read16(u32 port) noexcept {
-        return 0;
+        return pmio_read16_map.at(port)();
     }
 
     u8 cpu::p_read8(u32 port) noexcept {
-        return 0;
+        return pmio_read8_map.at(port)();
     }
     
-    void cpu::p_write32(u32 port, u32 value) noexcept {}
-    void cpu::p_write16(u32 port, u16 value) noexcept {}
-    void cpu::p_write8(u32 port, u8 value) noexcept {}
+    void cpu::p_write32(u32 port, u32 value) noexcept {
+        pmio_write32_map.at(port)(value);
+    }
+
+    void cpu::p_write16(u32 port, u16 value) noexcept {
+        pmio_write16_map.at(port)(value);
+    }
+
+    void cpu::p_write8(u32 port, u8 value) noexcept {
+        pmio_write8_map.at(port)(value);
+    }
 
     bool cpu::valid_cr0(u32 value) noexcept {
         return true;

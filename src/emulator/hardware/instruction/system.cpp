@@ -19,6 +19,23 @@ namespace ssr {
         }
         ins.cpu->cr0 = value;
     }
+
+    void i_cpu_mtflags(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        u8 value = ins.cpu->r_read(ins.ra);
+        ins.cpu->flags.write(value);
+    }
+    
+    void i_cpu_mfflags(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->r_write(ins.ra, ins.cpu->flags.read());
+    }
     
     void i_cpu_mfcr0(const instruction &ins) noexcept {
         if (!ins.cpu->ensure_privileged()) {
@@ -93,7 +110,7 @@ namespace ssr {
             return;
         }
 
-        ins.cpu->pc = ins.cpu->spc;
+        ins.cpu->iret();
     }
 
     void i_cpu_ret(const instruction &ins) noexcept {
