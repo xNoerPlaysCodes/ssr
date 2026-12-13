@@ -32,8 +32,8 @@
 |---|--------|-------|-----|
 |7|IB|Interrupt Bit|0=Disabled, 1=Enabled|
 |6..4|...|...|Reserved|
-|3|CLSB|Comparison Greater than Bit|computed from cmp|
-|2|CGRB|Comparison Not Equal Bit|computed from cmp|
+|3|CLSB|Comparison Less Bit|computed from cmp|
+|2|CGRB|Comparison Greater Bit|computed from cmp|
 |1|CEB|Comparison Equal Bit|computed from cmp|
 |0|PLB|Privilege Bit|0=Privileged, 1=Unprivileged|
 
