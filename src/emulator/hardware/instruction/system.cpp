@@ -4,7 +4,7 @@
 
 namespace ssr {
     void i_cpu_int_(const instruction &ins) noexcept {
-        // TODO: Interrupt
+        ins.cpu->request_exception(eid_int_base + ins.cpu->r_read(ins.ra));
     }
 
     void i_cpu_mtcr0(const instruction &ins) noexcept {
@@ -14,7 +14,7 @@ namespace ssr {
 
         u32 value = ins.cpu->r_read(ins.ra);
         if (!ins.cpu->valid_cr0(value)) {
-            // TODO: Throw exception
+            ins.cpu->request_exception(hw::cpu::exception_id::invalid_cr0_value);
             return;
         }
         ins.cpu->cr0 = value;
@@ -35,6 +35,38 @@ namespace ssr {
         }
 
         ins.cpu->r_write(ins.ra, ins.cpu->flags.read());
+    }
+
+    void i_cpu_mtlr(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->lr = ins.cpu->r_read(ins.ra);
+    }
+    
+    void i_cpu_mflr(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->r_write(ins.ra, ins.cpu->lr);
+    }
+    
+    void i_cpu_mtspc(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->spc = ins.cpu->r_read(ins.ra);
+    }
+    
+    void i_cpu_mfspc(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
+
+        ins.cpu->r_write(ins.ra, ins.cpu->spc);
     }
     
     void i_cpu_mfcr0(const instruction &ins) noexcept {

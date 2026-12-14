@@ -27,6 +27,19 @@
 |KSP|32 bits|Kernel Stack Pointer|
 |FLAGS|8 bits|FLAGS|
 
+### CR0 Layout
+|Bit|Moniker|Usage|
+|---|-------|-----|
+|31..0|...|Reserved|
+
+### EXCI Layout
+|Bit|Moniker|Usage|
+|---|-------|-----|
+|31..16|EARG|Exception Argument (if any)|
+|15..11|...|Reserved|
+|10|ACTIVE|Exception Active|
+|9..0|EID|Latest Exception ID|
+
 ### FLAGS Layout
 |Bit|Mnemonic|Moniker|Usage|
 |---|--------|-------|-----|
@@ -36,6 +49,33 @@
 |2|CGRB|Comparison Greater Bit|computed from cmp|
 |1|CEB|Comparison Equal Bit|computed from cmp|
 |0|PLB|Privilege Bit|0=Privileged, 1=Unprivileged|
+
+## Exceptions
+|Range|Type|
+|--------|----|
+|0..15|CPU Exceptions|
+|16..511|Hardware Interrupts|
+|512..1023|System Calls|
+
+(CPU Exceptions)
+|EID|Exception|
+|---|---------|
+|x0|IllegalInstruction|
+|x1|ReservedInstruction|
+|x2|InsufficientPrivileges|
+|x3|DivisionError|
+|x4|ArithmeticError|
+|x5|InvalidPMIODeviceAccess|
+|x6|MisalignedMemoryAccess|
+|x7|InvalidCR0Value|
+|x8|Reserved|
+|x9|Reserved|
+|xA|Reserved|
+|xB|Reserved|
+|xC|Reserved|
+|xD|Reserved|
+|xE|Reserved|
+|xF|Reserved|
 
 # LDM Effective Address Calculation
 ```
@@ -72,6 +112,7 @@ Immediate:
 |11..0|Offset|
 
 # ISA
+**NOTE:** Instructions marked with * are only available while (PLB == 0)
 ## R-Type
 |Opcode|Moniker|Usage|
 |------|-------|-----|
@@ -83,8 +124,11 @@ Immediate:
 |101|AND|Bitwise AND|
 |110|OR|Bitwise OR|
 |111|XOR|Bitwise XOR|
+
 ### EXTRA
 Use field rD as index, rB & rA as arguments
+
+**NOTE:** JMP instructions in this section combine rA and rB fields to get an 8-bit immediate.
 |Opcode|Moniker|Usage|
 |------|-------|-----|
 |x0|CMP|Compare|
@@ -96,8 +140,8 @@ Use field rD as index, rB & rA as arguments
 |x6|JLS|JMP on Lesser|
 |x7|JGE|JMP on Greater or Equal|
 |x8|JLE|JMP on Lesser or Equal|
-|x9|IN|Read Port|
-|xA|OUT|Write Port|
+|x9|IN*|Read Port|
+|xA|OUT*|Write Port|
 |xB|XCHG|Exchange|
 |xC|STM|Store Memory|
 |xD|SLL|Shift Left Logical|
@@ -113,15 +157,15 @@ Use field rB as index, rA as argument
 |x2|JMPR|JMP Register|
 |x3|JALR|JMP and Link Register|
 |x4|INT|Interrupt|
-|x5|MTCR0|Move To CR0|
-|x6|MFCR0|Move From CR0|
-|x7|MFSSP|Move From SSP|
-|x8|MFEXCI|Move From Exception Info|
+|x5|MTCR0*|Move To CR0|
+|x6|MFCR0*|Move From CR0|
+|x7|MFSSP*|Move From SSP|
+|x8|MFEXCI*|Move From Exception Info|
 |x9|MFHI|Move From HI|
 |xA|MTHI|Move To HI|
 |xB|MFLO|Move From LO|
 |xC|MTLO|Move To LO|
-|xD|MTKSP|Move To Kernel SP|
+|xD|MTKSP*|Move To Kernel SP|
 |xE|CPUID|CPUID (arg rA, returns in rA)|
 |xF|...|Given below|
 
@@ -129,11 +173,11 @@ Use field rB as index, rA as argument
 Use field rA as index
 |Opcode|Moniker|Usage|
 |------|-------|-----|
-|x0|EI|Enable Interrupts|
-|x1|DI|Disable Interrupts|
-|x2|IRET|Interrupt Return (from SPC)|
+|x0|EI*|Enable Interrupts|
+|x1|DI*|Disable Interrupts|
+|x2|IRET*|Interrupt Return (from SPC)|
 |x3|RET|Return|
-|x4|HALT|Halt until interrupt|
+|x4|HALT*|Halt until interrupt|
 |x5|NOP|No-op|
 |x6..xF|...|Reserved|
 
@@ -159,11 +203,13 @@ Use field rD as index, rA & rB as arguments
 Use field rB as index, rA as argument
 |Opcode|Moniker|Usage|
 |------|-------|-----|
-|x0|MTFLAGS|Move To FLAGS|
-|x1|MFFLAGS|Move From FLAGS|
-|x3|MTLR|Move To LR|
-|x4|MFLR|Move From LR|
-|x5..xF|...|Reserved|
+|x0|MTFLAGS*|Move To FLAGS|
+|x1|MFFLAGS*|Move From FLAGS|
+|x3|MTLR*|Move To LR|
+|x4|MFLR*|Move From LR|
+|x5|MTSPC*|Move To SPC|
+|x6|MFSPC*|Move From SPC|
+|x7..xF|...|Reserved|
 
 ## I-Type
 |Opcode|Moniker|Usage|

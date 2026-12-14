@@ -4,6 +4,9 @@
 
 namespace ssr {
     void i_cpu_in(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
         u32 value;
         u32 port = ins.cpu->r_read(ins.rb);
         if (ins.cpu->ins_bhv.is(hw::cpu::bhv_class::access_width, hw::cpu::_32)) {

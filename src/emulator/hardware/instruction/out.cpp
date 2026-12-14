@@ -4,6 +4,9 @@
 
 namespace ssr {
     void i_cpu_out(const instruction &ins) noexcept {
+        if (!ins.cpu->ensure_privileged()) {
+            return;
+        }
         u32 port = ins.cpu->r_read(ins.ra);
         u32 value = ins.cpu->r_read(ins.rb);
 

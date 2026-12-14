@@ -9,6 +9,17 @@
 #include <unordered_map>
 namespace ssr::hw {
     struct cpu {
+        enum class exception_id : u8 {
+            illegal_instruction,
+            reserved_instruction,
+            insufficient_privileges,
+            division_error,
+            arithmetic_error,
+            invalid_pmio_device_access,
+            misaligned_memory_access,
+            invalid_cr0_value
+        };
+
         std::optional<u32> pending_interrupt_vec = std::nullopt;
         u8 *memory = nullptr;
         u32 memory_sz = {};
@@ -100,7 +111,8 @@ namespace ssr::hw {
             ssp = r_read(15);
         }
 
-        void request_exception(u32 id) noexcept;
+        void request_exception(u32 id, u16 argument = 0) noexcept;
+        void request_exception(exception_id id, u16 argument = 0) noexcept;
         void iret() noexcept;
 
         i_cpu_handler decode_extra(const instruction &ins) noexcept;

@@ -1,7 +1,16 @@
-; TODO: Proper placement
+.rep 0x1000, 0x0
+.org 0x1000
+
+; Syntax:
+; %register
+; $constant
+; ^relconst
+; #x:y (modinsbhv class:behaviour)
+; ldm %reg, [%regbase, $scaled_const]
+; stm [%reg], %reg
 
 IVT:
-    .word int_prologue ; TODO: repeat this...
+    .word $int_prologue ; TODO: repeat this...
 
     .zero(2048 - 2) ; (*2 bytes) For IVT
 
@@ -11,41 +20,44 @@ str_hello_world: .asciz "Hello, SSR!"
 str_int_recv: .asciz "Interrupt recieved!"
 
 _entry:
-    li %sp, $0x3FFF ; Temporary stack
-    jal dram_init
+    jal ^dram_init
+    mov %sp, %r6
+    addi %sp, $-1 ; Set SP to (RAM_SIZE - 1)
     xor %r1, %r1, %r1
-    li %r1, str_hello_world
-    jal fwsvc_print
+    li %r1, $str_hello_world
+    jal ^fwsvc_print
 hang:
-    jmp hang
+    jmp ^hang
 
+; u32 dram_init();
 dram_init:
     modinsbhv #width:8
     out %r0, %r0 ; Request DRAM Initialize
-.L0:
+L0:
     modinsbhv #width:16
     in %r7, %r0 ; Read port 0
     cmp %r7, %r0 ; Check if 0 (0 == not ready yet)
-    je .L0
-.L1:
+    je ^L0
+L1:
     modinsbhv #width:16
     in %r6, %r0 ; Return amount of bytes of RAM available
     ret
 
+; void fwsvc_print(const char *);
 fwsvc_print:
-.L2:
+L2:
     modinsbhv #width:8
     ldm %r7, [%r1, $0] ; r7 = *r1
     cmp %r7, %r0 ; ? (r7 == 0)
-    je .L3
+    je ^L3
 
     addi %r1, $1 ; ++r1
     xor %r8, %r8, %r8 ; clr %r8
     li %r8, $2 ; %r8 = 2
     modinsbhv #width:8
     out %r8, %r7 ; port[r8] = r7
-    jmp .L2
-.L3:
+    jmp ^L2
+L3:
     ret
 
 int_prologue:
@@ -117,15 +129,16 @@ int_prologue:
     add %r12, %r12, %r11 ; Add scaled to IVT2 base
     ldm %r12, [%r12, $0] ; Load memory at offset [IVT2Base + ScaledEID]
     jalr %r12 ; Jump to the memory
-    jmp int_ret ; Return from interrupt
+
+    jmp ^int_ret ; Return from interrupt
 
 int_ret:
-    ; Restore regssss
+    ; Restore regssss (reverse order of push)
     ldm %r11, [%sp, $0]
-    mthi %r11
+    mtlo %r11
     
     ldm %r11, [%sp, $1]
-    mtlo %r11
+    mthi %r11
     
     ldm %r11, [%sp, $2]
     mtflags %r11
@@ -135,6 +148,8 @@ int_ret:
 
     addi %sp, $16
 
+    ; Memory addresses are SCALED btw.
+    ; Default loading is 32 bits
     ldm %r14, [%sp, $0]
     ldm %r13, [%sp, $1]
     ldm %r12, [%sp, $2]
@@ -156,11 +171,11 @@ int_ret:
     ; Interrupts are re-enabled
 
 int0_body:
-    li %r1, str_int_recv
-    jal fwsvc_print
+    li %r1, $str_int_recv
+    jal ^fwsvc_print
     ret
 
 .org = 0x2000
 IVT2:
-    .word int0_body
+    .word $int0_body
     .zero(2048 - 2)

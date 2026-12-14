@@ -10,6 +10,8 @@ namespace ssr::hw {
         : memory(mem)
         , memory_sz(sz)
     {
+        memory_controller.init(sz);
+
         pmio_read32_map[0x0] = [&]() -> u32 {
             return memory_controller.read32();
         };
@@ -20,6 +22,9 @@ namespace ssr::hw {
     }
 
     u16 cpu::fetch() noexcept {
+        if (pc % 2 != 0) {
+            request_exception(exception_id::misaligned_memory_access);
+        }
         u16 op = memory[pc] | (memory[pc + 1] << 8);
         pc += 2;
         return op;
@@ -97,21 +102,44 @@ namespace ssr::hw {
                     i_cpu_srav
                 }[ins.rd];
             case 0xF:
-                return std::array<i_cpu_handler, 2> {
+                return std::array<i_cpu_handler, 6> {
                     i_cpu_mtflags,
-                    i_cpu_mfflags
+                    i_cpu_mfflags,
+                    i_cpu_mtlr,
+                    i_cpu_mflr,
+                    i_cpu_mtspc,
+                    i_cpu_mfspc,
                 }[ins.rb];
         }
     }
 
-    void cpu::request_exception(u32 id) noexcept {
+    void cpu::request_exception(exception_id id, u16 argument) noexcept {
+        request_exception(static_cast<u32>(id), argument);
+    }
+
+    void cpu::request_exception(u32 id, u16 argument) noexcept {
+        struct exception {
+            u32 id;
+            u16 argument;
+        };
+        static std::optional<exception> pending = std::nullopt;
         if (id > 1024) {
             spdlog::error("{0} or 0x{0:02X} is too high of an exception ID!", id);
             std::terminate();
         }
 
-        if (flags.ib == 0) {
+        if (flags.ib == 0 && mib_old_ib_state.has_value()) {
+            pending = exception {
+                .id = id,
+                .argument = argument
+            };
             return;
+        }
+
+        if (pending.has_value()) {
+            exception exc = pending.value();
+            pending = std::nullopt;
+            request_exception(exc.id, exc.argument); // Rerequest queued exception first
         }
 
         ssp = r_read(15);
@@ -120,12 +148,19 @@ namespace ssr::hw {
         r_write(15, ksp);
         pc = m_read32(id * sizeof(u32));
 
+        // Put argument bits into bits 31..16
+        exci |= static_cast<u32>(static_cast<u32>(argument) << 16);
+        exci |= 1u << 10; // Set ACTIVE bit
+        exci |= id & 0x3FF; // Change low 10 bits of EXCI to EID
+
         flags.ib = 0;
     }
 
     void cpu::iret() noexcept {
         pc = spc;
         r_write(15, ssp);
+        exci &= ~(1u << 10); // Clear ACTIVE bit
+        exci &= ~(0xFFFF0000u);
         flags.ib = 1;
     }
 
@@ -178,14 +213,14 @@ namespace ssr::hw {
         }
 
         while (n--) {
-            if (pending_interrupt_vec != std::nullopt) {
-            }
             u16 op = fetch();
 
             execute(decode(op));
 
-            flags.ib = mib_old_ib_state.value();
-            mib_old_ib_state = std::nullopt;
+            if (pending_interrupt_vec.has_value()) {
+                flags.ib = mib_old_ib_state.value();
+                mib_old_ib_state = std::nullopt;
+            }
         }
     }
 
@@ -193,7 +228,7 @@ namespace ssr::hw {
         if (flags.plb == 0) {
             return true;
         } else {
-            // TODO: Throw exception
+            request_exception(exception_id::insufficient_privileges);
             return false;
         }
     }

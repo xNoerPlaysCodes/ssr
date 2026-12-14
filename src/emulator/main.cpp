@@ -33,7 +33,7 @@ int main(i32 argc, char *argv[]) {
     f.read((char*) data.data(), data.size());
     f.close();
 
-    ssr::hw::cpu cpu { new u8[1024], 1024 };
+    ssr::hw::cpu cpu { new u8[16384], 16384 };
     std::memcpy(cpu.memory, data.data(), std::min(data.size(), static_cast<size_t>(cpu.memory_sz)));
 
     cpu.run();

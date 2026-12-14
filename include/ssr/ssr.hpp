@@ -6,6 +6,8 @@
 
 namespace ssr {
     constexpr u32 exc_vector = 0;
+    constexpr u32 eid_syscall_base = 512;
+    constexpr u32 eid_int_base = 16;
     constexpr u32 reset_vector = 0x1000;
     
     constexpr u32 se_8_16(u8 n) noexcept {

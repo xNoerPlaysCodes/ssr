@@ -7,11 +7,15 @@ namespace ssr::hw {
         }
 
         if (ram_size == 0) {
-            ram_size = 16384;
+            ram_size = init_ram_sz;
         }
     }
 
     u32 memory_controller::read32() noexcept {
         return ram_size;
+    }
+
+    void memory_controller::init(u32 ram_size) noexcept {
+        init_ram_sz = ram_size;
     }
 }
