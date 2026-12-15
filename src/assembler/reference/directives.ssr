@@ -1,5 +1,11 @@
-.org 0xFF
+.org $1000
 
-_entry:
+some_label2: 
+    ; jmp ^some_label
     nop
-    jmp _entry
+
+nop
+.dw $0xF825
+
+some_label: 
+    nop

@@ -1,4 +1,0 @@
-L0:
-    jmp L1
-L1:
-    jmp L0

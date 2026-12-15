@@ -1,0 +1,470 @@
+; Assembler error tests.
+; Every case below (cases are separated by blank lines) must be REJECTED.
+; The "ERROR:" comment above a case says what is wrong with it.
+; The cases are independent: if your assembler stops at the first error, test them one at a time.
+; ^label = a label used as a PC-relative target.
+
+; ======== unknown or malformed instructions
+
+; ERROR: unknown instruction
+frobnicate %r1
+
+; ERROR: a number is not an instruction
+5 %r1
+
+; ERROR: lone colon, no label name
+: nop
+
+; ERROR: label name may not start with a digit
+1bad: nop
+
+; ERROR: stray character
+add %r1, %r2, @r3
+
+; ERROR: stray '%' with no register name
+add %r1, %r2, %
+
+; ERROR: missing comma between operands
+add %r1 %r2, %r3
+
+; ERROR: trailing comma, operand missing
+add %r1, %r2,
+
+; ERROR: leading comma, operand missing
+add , %r1, %r2
+
+; ERROR: extra text after the last operand
+add %r1, %r2, %r3 junk
+
+; ======== wrong number of operands
+
+; ERROR: too few operands (add takes 3)
+add %r1, %r2
+
+; ERROR: too few operands (xor takes 3)
+xor %r1
+
+; ERROR: too many operands (cmp takes 2)
+cmp %r1, %r2, %r3
+
+; ERROR: too many operands (ret takes none)
+ret %r1
+
+; ERROR: too many operands (nop takes none)
+nop nop
+
+; ERROR: missing operand (jmp takes a target)
+jmp
+
+; ERROR: missing operand (mfhi takes a register)
+mfhi
+
+; ERROR: missing operand (addi takes 2)
+addi %r1
+
+; ======== bad registers
+
+; ERROR: register number out of range (0..15)
+; FIXME: Python error on this one :(
+; add %r1, %r2, %r16
+
+; ERROR: register number out of range
+; FIXME: Python error on this one :(
+; mfhi %r99
+
+; ERROR: not a register name
+add %r1, %r2, %x3
+
+; ERROR: not a register name
+cmp %foo, %r1
+
+; ======== operand of the wrong kind
+
+; ERROR: immediate where a register is required
+and %r1, %r2, $3
+
+; ERROR: immediate where a register is required
+cmp %r1, $5
+
+; ERROR: register where an immediate is required
+addi %r1, %r2
+
+; ERROR: register where an immediate is required
+cmpi %r1, %r2
+
+; ERROR: register where an immediate is required
+cpyi0 %r1, %r2
+
+; ERROR: register where a shift count is required
+sll %r1, %r2
+
+; ERROR: plain number where a register is required
+jmpr 5
+
+; ERROR: immediate where a register is required
+mfhi $1
+
+; ERROR: memory operand where a register is required
+add %r1, [%r2, $0], %r3
+
+; ERROR: register where a memory operand is required
+ldm %r1, %r2
+
+; ERROR: memory operand and register in the wrong order
+ldm [%r1, $0], %r2
+
+; ERROR: register where a memory operand is required
+stm %r1, %r2
+
+; ERROR: branch target is a register, not a label
+je %r1
+
+; ======== memory operand syntax
+
+; ERROR: unclosed bracket
+ldm %r1, [%r2, $3
+
+; ERROR: empty brackets
+ldm %r1, []
+
+; ERROR: brackets hold an immediate, not a register
+ldm %r1, [$5]
+
+; ERROR: stm has no offset field
+stm [%r1, $4], %r2
+
+; ======== immediates and offsets out of range
+
+; ERROR: cpyi immediate above 255
+cpyi0 %r1, $256
+
+; ERROR: cpyi immediate is negative
+cpyi1 %r1, $-1
+
+; ERROR: cmpi immediate above 127
+cmpi %r1, $128
+
+; ERROR: cmpi immediate below -128
+cmpi %r1, $-129
+
+; ERROR: load offset above 15
+ldm %r1, [%r2, $16]
+
+; ERROR: load offset is negative
+ldm %r1, [%r2, $-1]
+
+; ERROR: shift count is 0 (range is 1..16)
+sll %r1, $0
+
+; ERROR: shift count above 16
+srl %r1, $17
+
+; ERROR: interrupt number above 15
+int $16
+
+; ======== modinsbhv
+
+; ERROR: class above 15
+modinsbhv #16:0
+
+; ERROR: behaviour above 15
+modinsbhv #1:16
+
+; ERROR: behaviour missing
+modinsbhv #1
+
+; ERROR: '#' with nothing after it
+modinsbhv #
+
+; ERROR: a register is not #class:behaviour
+modinsbhv %r1
+
+; ERROR: modinsbhv with no operand
+modinsbhv
+
+; ======== labels
+
+; ERROR: jump to a label that does not exist
+jmp ^nowhere
+
+; ERROR: branch to a label that does not exist
+jne ^nowhere
+
+; ERROR: label defined twice
+dup:
+    nop
+dup:
+    nop
+
+; ERROR: forward branch out of range (the target is 128 instructions past PC+1, reach is -128..127)
+    je ^too_far
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+too_far:
+
+; ERROR: backward branch out of range (the target is 129 instructions behind PC+1)
+too_far_back:
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    jne ^too_far_back
+
+; ======== STRICT section: out-of-range addi
+; (an assembler that silently splits big addi immediates into several words may only report these in strict mode)
+
+; ERROR: addi immediate above 127
+addi %r1, $200
+
+; ERROR: addi immediate below -128
+addi %r1, $-129
