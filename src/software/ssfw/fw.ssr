@@ -1,5 +1,5 @@
-; .rep 0x1000, 0x0
-.org 0x1000
+.repdiw $0x0, $0x1000
+.org $0x1000
 
 ; Syntax:
 ; %register
@@ -10,51 +10,65 @@
 ; stm [%reg], %reg
 
 IVT:
-    .word $int_prologue ; TODO: repeat this...
+    .repdiw $int_prologue, $2048
 
-    .zero(2048 - 2) ; (*2 bytes) For IVT
+jmp ^_entry
 
-jmp _entry
-
-str_hello_world: .asciz "Hello, SSR!"
-str_int_recv: .asciz "Interrupt recieved!"
+str_hello_world:
+    .diw 0x6548
+    .diw 0x6C6C
+    .diw 0x2C6F
+    .diw 0x5320
+    .diw 0x5253
+    .diw 0x0021
+str_int_recv: 
+    .diw 0x6E49
+    .diw 0x6574
+    .diw 0x7272
+    .diw 0x7075
+    .diw 0x2074
+    .diw 0x6572
+    .diw 0x6963
+    .diw 0x6576
+    .diw 0x2164
+    .diw 0x0000
 
 _entry:
     jal ^dram_init
     mov %sp, %r6
     addi %sp, $-1 ; Set SP to (RAM_SIZE - 1)
-    xor %r1, %r1, %r1
-    li %r1, $str_hello_world
-    jal ^fwsvc_print
+    clr %r1
+    ; li %r1, $str_hello_world
+    ; jal ^fwsvc_print
 hang:
     jmp ^hang
 
 ; u32 dram_init();
 dram_init:
-    modinsbhv #width:8
+    modinsbhv #1:3
     out %r0, %r0 ; Request DRAM Initialize
 L0:
-    modinsbhv #width:16
+    modinsbhv #1:2
     in %r7, %r0 ; Read port 0
     cmp %r7, %r0 ; Check if 0 (0 == not ready yet)
     je ^L0
 L1:
-    modinsbhv #width:16
+    modinsbhv #1:2
     in %r6, %r0 ; Return amount of bytes of RAM available
     ret
 
 ; void fwsvc_print(const char *);
 fwsvc_print:
 L2:
-    modinsbhv #width:8
+    modinsbhv #1:3
     ldm %r7, [%r1, $0] ; r7 = *r1
     cmp %r7, %r0 ; ? (r7 == 0)
     je ^L3
 
     addi %r1, $1 ; ++r1
-    xor %r8, %r8, %r8 ; clr %r8
-    li %r8, $2 ; %r8 = 2
-    modinsbhv #width:8
+    clr %r8
+    cpyi0 %r8, $2 ; %r8 = 2
+    modinsbhv #1:3
     out %r8, %r7 ; port[r8] = r7
     jmp ^L2
 L3:
@@ -118,17 +132,24 @@ int_prologue:
 
     ; Low 10 bits contain exception ID
     mfexci %r11
-    xor %r12, %r12, %r12 ; Clear r12
-    li %r12, $0x3FF ; Load AND immediate
+    clr %r12
+    ; Load AND immediate
+    cpyi0 %r12, $0xFF
+    cpyi1 %r12, $0x3
     and %r12, %r11, %r12 ; AND it for low 10 bits -> r12
 
-    li %r11, $0x2000 ; Load IVT2 base
-    li %r13, $4
+    clr %r11
+    ; Load IVT2 base constant
+    cpyi1 %r11, $0x20 ; 0x2000 
+    clr %r13
+    cpyi0 %r13, $4
     mul %r12, %r13 ; Scale exception ID by 4
     mflo %r12
     add %r12, %r12, %r11 ; Add scaled to IVT2 base
     ldm %r12, [%r12, $0] ; Load memory at offset [IVT2Base + ScaledEID]
-    jalr %r12 ; Jump to the memory
+    
+    ; TODO: Figure out IVT2 via assembler
+    ; jalr %r12 ; Jump to the memory
 
     jmp ^int_ret ; Return from interrupt
 
@@ -171,11 +192,16 @@ int_ret:
     ; Interrupts are re-enabled
 
 int0_body:
-    li %r1, $str_int_recv
-    jal ^fwsvc_print
+    clr %r1
+    ; cpyi0 %r1, $str_int_recv&0xFF
+    ; cpyi1 %r1, $(str_int_recv>>8)&0xFF
+    ; cpyi2 %r1, $(str_int_recv>>16)&0xFF
+    ; cpyi3 %r1, $(str_int_recv>>24)&0xFF
+    ; jal ^fwsvc_print
     ret
 
-.org = 0x2000
+; .repdiw . - ..
+.org $0x2000
 IVT2:
-    .word $int0_body
-    .zero(2048 - 2)
+    ; .diw $int0_body
+    .repdiw $0x0, $2048-2+2

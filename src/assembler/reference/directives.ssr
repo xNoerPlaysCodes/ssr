@@ -4,8 +4,8 @@ some_label2:
     ; jmp ^some_label
     nop
 
-nop
-.dw $0xF825
+.diw $0xF825
+.repdiw $0xF825, $10
 
 some_label: 
     nop

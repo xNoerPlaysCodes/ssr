@@ -75,6 +75,9 @@ INSTRUCTIONS = {
     'cmpi': 5,
     'jmp': 6,
     'jal': 7,
+
+    'mov': -1,
+    'clr': -1
 }
 
 
@@ -87,9 +90,9 @@ def strip_line(raw_line: str) -> str:
     return line.strip()
 
 
-def is_number(s: str) -> bool:
+def is_number(s: str, eval_locals) -> bool:
     try:
-        _ = eval(s, eval_safe_globals)
+        _ = eval(s, eval_safe_globals, eval_locals)
         return True
     except:
         return False
@@ -172,6 +175,10 @@ class Encoder:
         return (0b0000_0000_0000_0000) | (opcode << 12) | imm
 
     def encode(instruction: str, args: list[IArgument] = []) -> int:
+        if instruction == "mov":
+            return Encoder.encode("or", [args[0]] + args)
+        elif instruction == "clr":
+            return Encoder.encode("xor", [args[0], args[0], args[0]])
         toks = [Token(Token.TYPE_INSTRUCTION, instruction)]
         for arg in args:
             if arg.arg_type == IArgument.TYPE_IMMEDIATE:
@@ -337,6 +344,9 @@ def error(file: str, where: int, what: str, tokens: list[Token], invalid_tok_idx
     print(message)
     global errors
     errors += 1
+    if errors >= 20:
+        print("Too many errors... exiting")
+        exit(1)
 
 
 def line_bounds(tokens, i):
@@ -372,11 +382,22 @@ class Assembler:
             accum = ""
             directive_mode = False
             directive_name_encountered = False
-            for c in line:
+            i = 0
+            while i < len(line):
+                c = line[i]
+                i += 1
                 if c == "[":
                     continue
                 elif c == "]":
                     continue
+                # elif c == '$':
+                #     j = i
+                #     while j < len(line) and line[j] != ',':
+                #         accum += line[j]
+                #         j += 1
+                #     i = j
+                #     tokens.append(Token(Token.TYPE_CONSTANT, accum.rstrip()))
+                #     accum = ""
                 elif c == ' ':
                     if accum != "":
                         tok_type = 0
@@ -439,6 +460,7 @@ class Assembler:
             if i + 1 >= len(tokens):
                 return None
             return tokens[i + 1]
+        # pprint(tokens, indent=4, width=100)
 
         while i < len(tokens):
             if i >= len(tokens):
@@ -495,7 +517,19 @@ class Assembler:
                 while cur().tok_type != Token.TYPE_NEWLINE:
                     args.append(cur())
                     consume()
-                emitted_code[active_label].append(Directive(Token(Token.TYPE_IDENTIFIER, directive), args))
+                if directive == ".repdiw":
+                    if len(args) != 2:
+                        j, newline_idx = line_bounds(tokens, i)
+                        error(self.file, -1, f"expected 2 arguments, got {len(args)}", tokens[j:(newline_idx+1)], i - j - 1)
+                        continue
+                    if not is_number(args[1].tok, {}):
+                        j, newline_idx = line_bounds(tokens, i)
+                        error(self.file, -1, f"expected constant expression: {args[1].tok}", tokens[j:(newline_idx+1)], i - j - 1)
+                        continue
+                    for _ in range(eval(args[1].tok, eval_safe_globals)):
+                        emitted_code[active_label].append(Directive(Token(Token.TYPE_IDENTIFIER, ".diw"), [args[0]]))
+                else:
+                    emitted_code[active_label].append(Directive(Token(Token.TYPE_IDENTIFIER, directive), args))
             else:
                 j, newline_idx = line_bounds(tokens, i)
                 error(self.file, -1, "unexpected token", tokens[j:(newline_idx+1)], i - j)
@@ -513,31 +547,35 @@ class Assembler:
         instructions_encountered = 0
         for _, code in emitted_code.items():
             for i, ins in enumerate(code):
+                label_locals = {}
+                for label_name, offset in labels_offset.items():
+                    label_locals[label_name] = labels_offset[label_name] - instructions_encountered
                 if isinstance(ins, Directive):
                     toks = [ins.content] + ins.args
                     name = ins.content.tok
                     if name == ".org":
-                        if len(ins.args) != 1 or not is_number(ins.args[0].tok):
+                        if len(ins.args) != 1 or not is_number(ins.args[0].tok, {}):
                             error(self.file, -1, ".org needs one number", toks, min(1, len(toks) - 1))
                             continue
                         origin = eval(ins.args[0].tok, eval_safe_globals)
-                    elif name == ".dw":
+                    elif name == ".diw":
                         if len(ins.args) > 1:
                             error(self.file, -1, "too many arguments to directive", toks, len(ins.args))
                             continue
                         elif len(ins.args) < 1:
                             error(self.file, -1, "not enough arguments to directive", toks, 0)
                             continue
-                        elif not is_number(ins.args[0].tok):
+                        elif not is_number(ins.args[0].tok, label_locals):
                             error(self.file, -1, "argument not a number", toks, 1)
                             continue
-                        elif eval(ins.args[0].tok, eval_safe_globals) > 65535 or eval(ins.args[0].tok, eval_safe_globals) < 0:
+                        elif eval(ins.args[0].tok, eval_safe_globals, label_locals) > 65535 or eval(ins.args[0].tok, eval_safe_globals, label_locals) < 0:
                             error(self.file, -1, "argument out of range for word", toks, 1)
                             continue
-                        code[i] = Instruction(Token(Token.TYPE_IDENTIFIER, name), IArgument(IArgument.TYPE_IMMEDIATE, eval(ins.args[0].tok, eval_safe_globals) & 0xFFFF))
-                    # elif name == ".repiwd":
+                        code[i] = Instruction(Token(Token.TYPE_IDENTIFIER, name), [IArgument(IArgument.TYPE_IMMEDIATE, eval(ins.args[0].tok, eval_safe_globals, label_locals) & 0xFFFF)])
+                        instructions_encountered += 1
+                    # elif name == ".repdiw":
                     #     if len(ins.args) != 2:
-                    #         error(self.file, -1, ".repiwd needs 2 arguments", toks, min(1, len(toks) - 1))
+                    #         error(self.file, -1, ".repdiw needs 2 arguments", toks, min(1, len(toks) - 1))
                     #         continue
                     #     t = ins.args[0].tok.strip("^")
                     #     if not (is_number(t) or t in labels_offset):
@@ -551,12 +589,12 @@ class Assembler:
                     for arg2 in ins.args:
                         toks.append(arg2)
                     label = arg.tok.strip("^")
-                    if label not in labels_offset or not is_number(label):
+                    if label not in labels_offset or not is_number(label, label_locals):
                         error(self.file, -1, "label not found", toks, 1)
                         continue
                     value = None
-                    if is_number(label):
-                        value = eval(label, eval_safe_globals)
+                    if is_number(label, label_locals):
+                        value = eval(label, eval_safe_globals, label_locals)
                     else:
                         if arg.tok_type == Token.TYPE_CONSTANT:
                             value = origin + labels_offset[label]
@@ -569,7 +607,7 @@ class Assembler:
                     #             error(self.file, -1, "argument not a number or label", toks, 1)
                     #         else:
                     #             origin = eval(ins.args[0].tok, eval_safe_globals)
-                    #     elif ins.content.tok == ".repiwd":
+                    #     elif ins.content.tok == ".repdiw":
                     #         if len(ins.args) > 2:
                     #             error(self.file, -1, "too many arguments to directive", toks, len(ins.args) - 1)
                     #         if not (is_number(ins.args[0]) or ins.args[0] in labels_offset):
@@ -589,9 +627,17 @@ class Assembler:
                 if instr.content.tok_type not in [Token.TYPE_INSTRUCTION, Token.TYPE_REGISTER, Token.TYPE_CONSTANT]:
                     if instr.content.tok_type == Token.TYPE_IDENTIFIER and instr.content.tok.startswith("."):
                         directive = instr.content.tok
-                        if directive in [".org", ".dw"]:
-                            i += 1
-                        # elif directive == ".repiwd":
+                        i += 1
+                        if directive == ".org":
+                            pass
+                        elif directive == ".diw":
+                            val = None
+                            if isinstance(instr.args[0], Token):
+                                val = int(instr.args[0].tok)
+                            elif isinstance(instr.args[0], IArgument):
+                                val = instr.args[0].as_imm()
+                            instructions.append(val & 0xFFFF)
+                        # elif directive == ".repdiw":
                         #     code
                         #     print(instr.content, instr.args)
                         #     i += 2
@@ -641,7 +687,7 @@ def main() -> int:
             f.write(struct.pack("<H", i))
         f.close()
 
-    print(f"Assembled into {len(assembled)} instructions ({len(assembled) * 2} bytes)")
+    print(f"Assembled into {len(assembled)} IWDs ({len(assembled) * 2} bytes)")
     return 0
 
 
