@@ -7,6 +7,16 @@
 #include <spdlog/spdlog.h>
 #include <CLI/CLI.hpp>
 
+template<typename Dst, typename Src>
+Dst transmute(const Src &src) noexcept {
+    return reinterpret_cast<Dst>(src);
+}
+
+template<typename Dst, typename Src>
+Dst as(const Src &src) noexcept {
+    return static_cast<Dst>(src);
+}
+
 int main(i32 argc, char *argv[]) {
     spdlog::set_level(spdlog::level::trace);
     spdlog::set_pattern("[%H:%M:%S] [%^%l%$] %v");

@@ -1,8 +1,0 @@
-_entry:
-    xor %r6, %r2, %r0
-    cpyi0 %r6, $0
-    ret
-    jmp ^_entry
-    ret
-    nop
-    or %r1, %r1, %r0

@@ -214,6 +214,7 @@ namespace ssr::hw {
 
         while (n--) {
             u16 op = fetch();
+            spdlog::debug("Exec: {:04X}", op);
 
             execute(decode(op));
 

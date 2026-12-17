@@ -5,6 +5,7 @@
 #include "ssr/hardware/hw.hpp"
 #include "ssr/hardware/instruction/instruction.hpp"
 #include "ssr/hardware/memory_controller.hpp"
+#include "ssr/ssr.hpp"
 #include <optional>
 #include <unordered_map>
 namespace ssr::hw {
@@ -24,7 +25,7 @@ namespace ssr::hw {
         u8 *memory = nullptr;
         u32 memory_sz = {};
         u32 iregs[16] = {};
-        u32 pc = {};
+        u32 pc = ssr::reset_vector;
         u32 exci = {};
         u32 ssp = {};
         u32 spc = {};

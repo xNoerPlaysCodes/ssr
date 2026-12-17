@@ -28,11 +28,19 @@ namespace ssr {
 
     void i_cpu_cmpi(const instruction &ins) noexcept {
         u32 a = ins.cpu->r_read(ins.ra);
-        u32 se_imm = se_16_32(se_8_16(ins.i_imm));
+        u32 imm;
+        if (ins.cpu->ins_bhv.is(hw::cpu::bhv_class::comparison_type, hw::cpu::unsigned_)) {
+            imm = ins.i_imm;
+        } else if (ins.cpu->ins_bhv.is(hw::cpu::bhv_class::comparison_type, hw::cpu::signed_)) {
+            imm = se_16_32(se_8_16(ins.i_imm));
+        }
+        else {
+            imm = ins.i_imm;
+        }
 
-        ins.cpu->flags.ceb = a == se_imm;
+        ins.cpu->flags.ceb = a == imm;
 
-        ins.cpu->flags.clsb = a < se_imm;
-        ins.cpu->flags.cgrb = a > se_imm;
+        ins.cpu->flags.clsb = a < imm;
+        ins.cpu->flags.cgrb = a > imm;
     }
 }

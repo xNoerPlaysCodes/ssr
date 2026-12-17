@@ -205,11 +205,11 @@ Use field rB as index, rA as argument
 |------|-------|-----|
 |x0|MTFLAGS*|Move To FLAGS|
 |x1|MFFLAGS*|Move From FLAGS|
-|x3|MTLR*|Move To LR|
-|x4|MFLR*|Move From LR|
-|x5|MTSPC*|Move To SPC|
-|x6|MFSPC*|Move From SPC|
-|x7..xF|...|Reserved|
+|x2|MTLR*|Move To LR|
+|x3|MFLR*|Move From LR|
+|x4|MTSPC*|Move To SPC|
+|x5|MFSPC*|Move From SPC|
+|x6..xF|...|Reserved|
 
 ## I-Type
 |Opcode|Moniker|Usage|

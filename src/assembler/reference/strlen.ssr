@@ -1,8 +1,7 @@
 strlen:
     xor %r6, %r6, %r6
 strlen_loop:
-    modinsbhv #1:8 ;
-    ldm %r7, [%r1, $0]
+    #byte ldm %r7, [%r1, $0]
     cmp %r7, %r0
     addi %r6, $1
     addi %r1, $1
