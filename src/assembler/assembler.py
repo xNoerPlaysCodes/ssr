@@ -1,4 +1,5 @@
-from pprint import pprint
+#!/usr/bin/env python3
+
 import argparse
 import sys
 import struct
@@ -99,21 +100,21 @@ INSTRUCTIONS = {
 }
 
 REGISTER_ALIAS_MAP = {
-    '%sp': '%r15',
-    '%a0': '%r1',
-    '%a1': '%r2',
-    '%a2': '%r3',
-    '%a3': '%r4',
-    '%a4': '%r5',
-    '%a5': '%r6',
-    '%t0': '%r7',
-    '%t1': '%r8',
-    '%t2': '%r9',
-    '%t3': '%r10',
-    '%s0': '%r11',
-    '%s1': '%r12',
-    '%s2': '%r13',
-    '%s3': '%r14',
+    '%a0': 1,
+    '%a1': 2,
+    '%a2': 3,
+    '%a3': 4,
+    '%a4': 5,
+    '%a5': 6,
+    '%t0': 7,
+    '%t1': 8,
+    '%t2': 9,
+    '%t3': 10,
+    '%s0': 11,
+    '%s1': 12,
+    '%s2': 13,
+    '%s3': 14,
+    '%sp': 15,
 }
 
 PSEUDO_INSTRUCTIONS = {
@@ -416,11 +417,11 @@ class Parser:
                 while not self.peek().is_(Token.LINETERM):
                     if self.peek().is_(Token.REGISTER):
                         val = None
-                        if self.peek().content() == "%sp":
-                            val = 15
+                        if self.peek().content() in REGISTER_ALIAS_MAP:
+                            val = REGISTER_ALIAS_MAP[self.peek().content()]
                         else:
                             try:
-                                val = int(self.peek().content().strip("%rts"))
+                                val = int(self.peek().content().strip("%r"))
                                 if val < 0 or val > 15:
                                     error(self.peek(), "register out of bounds (0-15)")
                             except ValueError:
