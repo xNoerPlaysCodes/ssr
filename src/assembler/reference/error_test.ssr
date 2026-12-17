@@ -65,12 +65,10 @@ addi %r1
 ; ======== bad registers
 
 ; ERROR: register number out of range (0..15)
-; FIXME: Python error on this one :(
 ; add %r1, %r2, %r16
 
 ; ERROR: register number out of range
-; FIXME: Python error on this one :(
-; mfhi %r99
+mfhi %r99
 
 ; ERROR: not a register name
 add %r1, %r2, %x3

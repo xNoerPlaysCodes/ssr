@@ -1,36 +1,28 @@
-.repdiw $0x0, $0x1000
+.padtill $0x1000
 .org $0x1000
 
 IVT:
+    .repdiw $0, $2048
     ; .repdiw $int_prologue, $2048
 
 jmp ^_entry
 
-str_hello_world:
-    .diw $0x6548
-    .diw $0x6C6C
-    .diw $0x2C6F
-    .diw $0x5320
-    .diw $0x5253
-    .diw $0x0021
-str_int_recv:
-    .diw $0x6E49
-    .diw $0x6574
-    .diw $0x7272
-    .diw $0x7075
-    .diw $0x2074
-    .diw $0x6572
-    .diw $0x6963
-    .diw $0x6576
-    .diw $0x2164
-    .diw $0x0000
+str_hello_world: .str "Hello, world!"
+str_int_recv: .str "Interrupt recieved!"
+str_bootloader_load_failed: .str "Bootloader loading failed, hanging..."
 
 _entry:
     jal ^dram_init
     mov %sp, %r6
     addi %sp, $-1 ; Set SP to (RAM_SIZE - 1)
-    clr %r1
-    li %r1, $str_hello_world
+    li %a0, $str_hello_world
+    jal ^fwsvc_print
+    li %a0, $0x4000 ; Load bootloader to address
+    mov %s0, %a0
+    jal ^load_bootloader ; PS: clobbers %a0 (%r1)
+    jmpr %s0 ; handoff to bootloader
+fail_load:
+    li %a0, $str_bootloader_load_failed
     jal ^fwsvc_print
 hang:
     jmp ^hang
@@ -39,23 +31,43 @@ hang:
 dram_init:
     #byte out %r0, %r0 ; Request DRAM Initialize
 L0:
-    #hword in %r7, %r0 ; Read port 0
-    cmp %r7, %r0 ; Check if 0 (0 == not ready yet)
+    in %r7, %r0 ; Read port 0
+    cmp %r7, %r0 ; 0 = Not ready yet
     je ^L0
 L1:
     in %r6, %r0 ; Return amount of bytes of RAM available
     ret
 
+; Load 128 words (512 bytes) from DISK
+load_bootloader:
+    li %t0, $0x3
+    out %t0, %r0 ; Read address 0
+    li %t3, $128
+    out %t0, %t3
+lb_is_ready:
+    #byte in %t1, %t0
+    cmpi %t1, $1
+    jne ^lb_is_ready
+lb_read_word:
+    in %t1, %t0
+    stm [%a0], %t1
+    addi %a0, $4
+    cmp %t3, %r0
+    addi %t3, $-1
+    jne ^lb_read_word
+lb_finished:
+    ret
+
+.padtill $0x2000
 ; void fwsvc_print(const char *);
 fwsvc_print:
 L2:
     #byte ldm %r7, [%r1, $0] ; r7 = *r1
-    cmp %r7, %r0 ; ? (r7 == 0)
+    cmp %r7, %r0
     je ^L3
 
     addi %r1, $1 ; ++r1
-    clr %r8
-    cpyi0 %r8, $2 ; %r8 = 2
+    li %r8, $2
     #byte out %r8, %r7 ; port[r8] = r7
     jmp ^L2
 L3:
@@ -68,72 +80,50 @@ int_prologue:
     ; Interrupts are disabled
 
     ; Save GPRs
-    stm [%sp], %r1
-    addi %sp, $-4
-    stm [%sp], %r2
-    addi %sp, $-4
-    stm [%sp], %r3
-    addi %sp, $-4
-    stm [%sp], %r4
-    addi %sp, $-4
-    stm [%sp], %r5
-    addi %sp, $-4
-    stm [%sp], %r6
-    addi %sp, $-4
-    stm [%sp], %r7
-    addi %sp, $-4
-    stm [%sp], %r8
-    addi %sp, $-4
-    stm [%sp], %r9
-    addi %sp, $-4
-    stm [%sp], %r10
-    addi %sp, $-4
-    stm [%sp], %r11
-    addi %sp, $-4
-    stm [%sp], %r12
-    addi %sp, $-4
-    stm [%sp], %r13
-    addi %sp, $-4
-    stm [%sp], %r14
-    addi %sp, $-4
+    push %r1
+    push %r2
+    push %r3
+    push %r4
+    push %r5
+    push %r6
+    push %r7
+    push %r8
+    push %r9
+    push %r10
+    push %r11
+    push %r12
+    push %r13
+    push %r14
 
     ; Save LR
     mflr %r11
-    stm [%sp], %r11
-    addi %sp, $-4
+    push %r11
 
     ; Save FLAGS
     mfflags %r11
-    stm [%sp], %r11
-    addi %sp, $-4
+    push %r11
 
     ; Save HI
     mfhi %r11
-    stm [%sp], %r11
-    addi %sp, $-4
+    push %r11
    
     ; Save LO
     mflo %r11
-    stm [%sp], %r11
-    addi %sp, $-4
+    push %r11
 
     ; Low 10 bits contain exception ID
     mfexci %r11
-    clr %r12
     li %r1, $0x3FF ; load AND immediate
     and %r12, %r11, %r12 ; AND it for low 10 bits -> r12
 
-    clr %r11
-    li %r11, $0x20 ; Load IVT2 base constant
-    clr %r13
-    cpyi0 %r13, $4
+    li %r11, $0x2000 ; Load IVT2 base constant
+    li %r13, $4
     mul %r12, %r13 ; Scale exception ID by 4
     mflo %r12
     add %r12, %r12, %r11 ; Add scaled to IVT2 base
     ldm %r12, [%r12, $0] ; Load memory at offset [IVT2Base + ScaledEID]
     
-    ; TODO: Figure out IVT2 via assembler
-    ; jalr %r12 ; Jump to the memory
+    jalr %r12 ; Jump to the memory
 
     jmp ^int_ret ; Return from interrupt
 
@@ -153,8 +143,7 @@ int_ret:
 
     addi %sp, $16
 
-    ; Memory addresses are SCALED btw.
-    ; Default loading is 32 bits
+    ; Restore registers
     ldm %r14, [%sp, $0]
     ldm %r13, [%sp, $1]
     ldm %r12, [%sp, $2]
@@ -176,12 +165,11 @@ int_ret:
     ; Interrupts are re-enabled
 
 int0_body:
-    clr %r1
     li %r1, $str_int_recv
     jal ^fwsvc_print
     ret
 
-.padtill $0x2000
+.padtill $0x3000
 IVT2:
     .diw $int0_body & 0xFFFF
     .diw $int0_body >> 16

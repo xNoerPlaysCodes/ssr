@@ -120,7 +120,9 @@ REGISTER_ALIAS_MAP = {
 PSEUDO_INSTRUCTIONS = {
         'mov': [-1, 2, 2],
         'clr': [-1, 2],
-        'li': [-1, 2, 0]
+        'li': [-1, 2, 0],
+        'push': [-1, 2],
+        'pop': [-1, 2]
 }
 
 
@@ -224,9 +226,9 @@ def error(token: Token, what: str):
 
 class Lexer:
     def is_tok_chr(c: str) -> bool:
-        return c.isalnum() or c in ["%", "$", "^", "#", ":", "_", "."]
+        return c.isalnum() or c in ["%", "$", "^", "#", ":", "_", ".", '"']
 
-    def lex(code: str) -> list[Token]:
+    def lex(code: str, print_out=False) -> list[Token]:
         def strip_line(raw_line: str) -> str:
             line = ""
             for c in raw_line:
@@ -275,6 +277,14 @@ class Lexer:
                                     tok_type = Token.MIB_PREFIX
                                 case '.':
                                     tok_type = Token.DIRECTIVE
+                                case '"':
+                                    tok_type = Token.CONSTANT
+                                    while True:
+                                        if i >= len(line) or line[i] in ['"']:
+                                            break
+                                        i += 1
+                                    i += 1
+                                    tok = Token(raw_line, (len(raw_line) - len(raw_line.lstrip())) + tok_start, i - tok_start, line_number, tok_type)
                             if token in INSTRUCTIONS:
                                 tok_type = Token.INSTRUCTION
                             elif token in PSEUDO_INSTRUCTIONS:
@@ -294,7 +304,9 @@ class Lexer:
                     flush_tokens()
             tokens.append(Token(line + "\\n", len(line), 2, line_number, Token.LINETERM))
             line_number += 1
-        # pprint(tokens, indent=4, width=120)
+        if print_out:
+            from pprint import pprint
+            pprint(tokens, indent=4, width=120)
         return tokens
 
 
@@ -411,7 +423,7 @@ class Parser:
                 if active_label in emitted_instructions:
                     error(root, "duplicate declaration of label")
                 emitted_instructions[active_label] = []
-                self.consume(Token.LINETERM)
+                self.advance()
             elif root.is_(Token.INSTRUCTION) or root.is_(Token.PSEUDO_INSTRUCTION):
                 instr = Instruction([], root.content(), [], mib_prefix)
                 while not self.peek().is_(Token.LINETERM):
@@ -582,14 +594,53 @@ class Encoder:
                 immbb1 = (imm32 >> 8) & 0xFF
                 immbb2 = (imm32 >> 16) & 0xFF
                 immbb3 = (imm32 >> 24) & 0xFF
-                
-                toks = instr.tokens
-                a = Encoder.encode(Instruction(toks, "cpyi0", [instr.args[0], Instruction.Argument(Instruction.Argument.IMMEDIATE, immbb0)]))
-                b = Encoder.encode(Instruction(toks, "cpyi1", [instr.args[0], Instruction.Argument(Instruction.Argument.IMMEDIATE, immbb1)]))
-                c = Encoder.encode(Instruction(toks, "cpyi2", [instr.args[0], Instruction.Argument(Instruction.Argument.IMMEDIATE, immbb2)]))
-                d = Encoder.encode(Instruction(toks, "cpyi3", [instr.args[0], Instruction.Argument(Instruction.Argument.IMMEDIATE, immbb3)]))
 
-                return a + b + c + d
+                toks = instr.tokens
+                clr = Encoder.encode(Instruction(toks, "xor", [instr.args[0]] * 3))
+                a = []
+                b = []
+                c = []
+                d = []
+                cpys = 0
+                if immbb0 != 0:
+                    a = Encoder.encode(Instruction(toks, "cpyi0", [instr.args[0], Instruction.Argument(Instruction.Argument.IMMEDIATE, immbb0)]))
+                    cpys += 1
+                if immbb1 != 0:
+                    b = Encoder.encode(Instruction(toks, "cpyi1", [instr.args[0], Instruction.Argument(Instruction.Argument.IMMEDIATE, immbb1)]))
+                    cpys += 1
+                if immbb2 != 0:
+                    c = Encoder.encode(Instruction(toks, "cpyi2", [instr.args[0], Instruction.Argument(Instruction.Argument.IMMEDIATE, immbb2)]))
+                    cpys += 1
+                if immbb3 != 0:
+                    d = Encoder.encode(Instruction(toks, "cpyi3", [instr.args[0], Instruction.Argument(Instruction.Argument.IMMEDIATE, immbb3)]))
+                    cpys += 1
+
+                nops = Encoder.encode(
+                    Instruction(instr.tokens, "nop", [])
+                ) * (4 - cpys)
+
+                return clr + a + b + c + d + nops
+            case "push":
+                a = Encoder.encode(Instruction(instr.tokens * 2, "addi", [
+                    Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
+                    Instruction.Argument(Instruction.Argument.IMMEDIATE, -4)
+                ]))
+                b = Encoder.encode(Instruction(instr.tokens * 2, "stm", [
+                    Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
+                    instr.args[0]
+                ], instr.mib_prefix))
+                return a + b
+            case "pop":
+                a = Encoder.encode(Instruction(instr.tokens * 2, "ldm", [
+                    instr.args[0],
+                    Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
+                    Instruction.Argument(Instruction.Argument.IMMEDIATE, 0)
+                ], instr.mib_prefix))
+                b = Encoder.encode(Instruction(instr.tokens * 2, "addi", [
+                    Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
+                    Instruction.Argument(Instruction.Argument.IMMEDIATE, 4)
+                ]))
+                return a + b
 
         if opcode in ["ei", "di", "iret", "ret", "halt", "nop"]:
             words.append(Encoder.build_rtype(0, 0x2, 0xF, ins_idx))
@@ -614,7 +665,7 @@ class Encoder:
         elif opcode in ["jmp", "jal"]:
             words.append(Encoder.build_joff(instr.tokens[1], ins_idx, instr.args[0].value))
         else:
-            error(instr.tokens[0], "unknown instruction")
+            error(instr.tokens[0], "internal: unhandled instruction")
 
         return words
 
@@ -701,6 +752,17 @@ class Assembler:
                             error(elm.tokens[1], "target pad address has been reached already")
 
                         accum_label_offset += target - accum_label_offset
+                    elif elm.directive == ".str":
+                        expect_args(1)
+                        expect_arg(0, [Token.CONSTANT])
+
+                        str_bytes = []
+                        for c in eval(elm.tokens[1].content(), eval_safe_globals):
+                            str_bytes.append(ord(c))
+                        str_bytes.append(0)
+                        if len(str_bytes) % 2 != 0:
+                            str_bytes.append(0)
+                        accum_label_offset += len(str_bytes)
                     else:
                         error(elm.tokens[0], "unrecognized directive")
                     continue
@@ -709,7 +771,9 @@ class Assembler:
                 if elm.mib_prefix is not None:
                     accum_label_offset += 1
                 if elm.opcode == "li":
-                    accum_label_offset += 3
+                    accum_label_offset += 1 + 3
+                if elm.opcode in ["push", "pop"]:
+                    accum_label_offset += 1
 
         assembled = []
         cur_offset = 0
@@ -749,7 +813,9 @@ class Assembler:
                     if instr.mib_prefix is not None:
                         cur_offset += 1
                     if instr.opcode == "li":
-                        cur_offset += 3
+                        cur_offset += 1 + 3
+                    if instr.opcode in ["push", "pop"]:
+                        cur_offset += 1
                 elif isinstance(b, Directive):
                     directive = b
                     if directive.directive == ".diw":
@@ -776,18 +842,38 @@ class Assembler:
                         if padding % 2 != 0:
                             error(directive.tokens[0], f"instructions not IWD aligned (2): {padding} bytes of padding")
                     elif directive.directive == ".padtill":
-                        padding = eval(directive.tokens[1].content().strip('$'), eval_safe_globals)
+                        target = eval(directive.tokens[1].content().strip('$'), eval_safe_globals)
+                        if target < cur_offset:
+                            error(directive.tokens[1], "target pad address has been reached already")
+                        padding = target - cur_offset
                         for _ in range(padding):
                             assembled.append(0x0000)
                         cur_offset += padding
+                    elif directive.directive == ".str":
+                        str_bytes = []
+                        for c in eval(directive.tokens[1].content(), eval_safe_globals):
+                            str_bytes.append(ord(c))
+                        str_bytes.append(0)
+                        if len(str_bytes) % 2 != 0:
+                            str_bytes.append(0)
+                        i = 0
+                        while i < len(str_bytes):
+                            j = i + 1
+                            hi = str_bytes[j] & 0xFF
+                            lo = str_bytes[i] & 0xFF
+                            assembled.append((hi << 8) | lo)
+                            i += 2
+                        cur_offset += len(str_bytes)
 
         return assembled
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="SSR-ASM")
-    ap.add_argument('input', nargs='?')
-    ap.add_argument('-o', '--output', required=True)
+    ap = argparse.ArgumentParser(description="SSR-ASM - Assembler")
+    ap.add_argument('input', nargs='?', help="Input file")
+    ap.add_argument('-o', '--output', required=True, help="output file")
+    ap.add_argument('-p', '--print-lexed', help="print lexed tokens", action="store_true")
+    ap.add_argument('-q', '--quiet', help="skip printing information about binary", action="store_true")
     args = ap.parse_args()
 
     if not args.input:
@@ -805,7 +891,7 @@ def main() -> int:
     global file_name
     file_name = Path(args.input).name
 
-    tokens = Lexer.lex(code)
+    tokens = Lexer.lex(code, args.print_lexed)
     parser = Parser(tokens)
     instructions = parser.parse()
     assembler = Assembler(instructions)
@@ -817,7 +903,8 @@ def main() -> int:
             f.write(struct.pack("<H", i & 0xFFFF))
         f.close()
 
-    print(f"Assembled into {len(assembled)} IWDs ({len(assembled) * 2} bytes)")
+    if not args.quiet:
+        print(f"Assembled into {len(assembled)} IWDs ({len(assembled) * 2} bytes)")
     return 0
 
 
