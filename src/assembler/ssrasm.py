@@ -4,6 +4,7 @@ import argparse
 import sys
 import struct
 from pathlib import Path
+import colorama
 
 eval_safe_globals = {"__builtins__": {}}
 errors = 0
@@ -106,6 +107,7 @@ REGISTER_ALIAS_MAP = {
     '%a3': 4,
     '%a4': 5,
     '%a5': 6,
+    '%vret': 6,
     '%t0': 7,
     '%t1': 8,
     '%t2': 9,
@@ -215,12 +217,12 @@ def error(token: Token, what: str):
     src_strip = token.src.strip()
     line_number_padding = ' ' * (7 - len(str(token.line))) + str(token.line) + ' '
     global file_name
-    message = f"""{file_name}:{token.line}:{token.start + 1}: error: {what}
+    message = f"""{file_name}:{token.line}:{token.start + 1}: {colorama.Fore.RED}{colorama.Style.BRIGHT}error:{colorama.Style.RESET_ALL} {colorama.Style.BRIGHT}{what}{colorama.Style.RESET_ALL}
 {line_number_padding}|   {src_strip}
-        |   {' ' * (token.start - (len(token.src) - len(src_strip))) + '^' + '~' * (token.len_ - 1)}
+        |   {colorama.Fore.GREEN}{' ' * (token.start - (len(token.src) - len(src_strip))) + '^' + '~' * (token.len_ - 1)}{colorama.Style.RESET_ALL}
 """
-    print(message)
-    print("cannot continue, exiting...")
+    print(message, file=sys.stderr)
+    print("cannot continue, exiting...", file=sys.stderr)
     exit(1)
 
 
@@ -589,7 +591,10 @@ class Encoder:
             case "li":
                 if not is_constant_expression(str(instr.args[1].value)):
                     error(instr.tokens[1 + 1], "expected constant expression")
-                imm32 = eval(str(instr.args[1].value), eval_safe_globals) & 0xFFFFFFFF
+                full_value = eval(str(instr.args[1].value), eval_safe_globals)
+                if full_value > 0xFFFFFFFF or full_value < 0:
+                    error(instr.tokens[1 + 1], f"immediate out of range 0 <-> +4294967295: {full_value}")
+                imm32 = full_value & 0xFFFFFFFF
                 immbb0 = imm32 & 0xFF
                 immbb1 = (imm32 >> 8) & 0xFF
                 immbb2 = (imm32 >> 16) & 0xFF
@@ -713,11 +718,14 @@ class Assembler:
                         expect_arg(0, [Token.CONSTANT, Token.UNRESOLVED_CONSTANT])
                         expect_arg(1, [Token.CONSTANT])
 
-                        s = elm.tokens[1+1].content().strip('$')
+                        s = elm.tokens[2].content().strip('$')
                         if not is_constant_expression(s):
-                            error(elm.tokens[1], "expected constant expression")
+                            error(elm.tokens[2], f"expected constant expression, got '{s}'")
 
                         times = eval(s, eval_safe_globals)
+
+                        if times <= 0:
+                            error(elm.tokens[2], f"expected positive, non-zero integer, got {times}")
 
                         accum_label_offset += times
                     elif elm.directive == ".align":
@@ -725,12 +733,15 @@ class Assembler:
                         expect_arg(0, [Token.CONSTANT])
                         s = elm.tokens[1 + 0].content().strip('$')
                         if not is_constant_expression(s):
-                            error(elm.tokens[1], "expected constant expression")
+                            error(elm.tokens[1], f"expected constant expression, gpt '{s}'")
 
                         alignee = eval(s, eval_safe_globals)
 
                         if alignee == 0:
                             error(elm.tokens[1], "align value of 0; consider removing this statement")
+
+                        if alignee < 0:
+                            error(elm.tokens[1], f"expected positive, non-zero integer, got {alignee}")
 
                         if accum_label_offset % alignee == 0:
                             continue
@@ -762,7 +773,7 @@ class Assembler:
                         str_bytes.append(0)
                         if len(str_bytes) % 2 != 0:
                             str_bytes.append(0)
-                        accum_label_offset += len(str_bytes)
+                        accum_label_offset += len(str_bytes) // 2
                     else:
                         error(elm.tokens[0], "unrecognized directive")
                     continue
@@ -777,7 +788,7 @@ class Assembler:
 
         assembled = []
         cur_offset = 0
-        origin = 0
+        origin = 0x1000  # SSR: Reset Vector
         for label, code in self.emitted_instructions.items():
             for i, b in enumerate(code):
                 if isinstance(b, Instruction):
@@ -789,7 +800,7 @@ class Assembler:
                             if unresolved_type == '$':
                                 variables = eval_safe_globals
                                 for a, b in label_offsets.items():
-                                    variables[a] = origin + b
+                                    variables[a] = origin + (b * 2)
                                 try:
                                     res = eval(str(stripped), variables)
                                     instr.args[j].value = res
@@ -863,12 +874,13 @@ class Assembler:
                             lo = str_bytes[i] & 0xFF
                             assembled.append((hi << 8) | lo)
                             i += 2
-                        cur_offset += len(str_bytes)
+                        cur_offset += len(str_bytes) // 2
 
         return assembled
 
 
 def main() -> int:
+    colorama.init()
     ap = argparse.ArgumentParser(description="SSR-ASM - Assembler")
     ap.add_argument('input', nargs='?', help="Input file")
     ap.add_argument('-o', '--output', required=True, help="output file")

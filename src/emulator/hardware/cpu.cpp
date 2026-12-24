@@ -19,6 +19,19 @@ namespace ssr::hw {
         pmio_write8_map[0x0] = [&](u8 value) -> void {
             memory_controller.write8(value);
         };
+
+        pmio_write8_map[0x2] = [&](u8 value) -> void {
+            serial_controller.write8(value);
+        };
+
+        pmio_write8_map[0xFF] = [&](u8 value) -> void {
+            spdlog::debug("VPORT: EMUSIG");
+            switch (value) {
+                case 0:
+                    this->sig_stop = true;
+                    break;
+            }
+        };
     }
 
     u16 cpu::fetch() noexcept {
@@ -124,7 +137,7 @@ namespace ssr::hw {
         };
         static std::optional<exception> pending = std::nullopt;
         if (id > 1024) {
-            spdlog::error("{0} or 0x{0:02X} is too high of an exception ID!", id);
+            spdlog::error("{0} / 0x{0:02X} is too high of an exception ID!", id);
             std::terminate();
         }
 
@@ -167,6 +180,7 @@ namespace ssr::hw {
     instruction cpu::decode(u16 op) noexcept {
         instruction ins;
         ins.cpu = this;
+        ins.entire = op;
         ins.it_rt_bit = op >> 15;
         ins.opcode = (op >> 12) & 0b111;
         ins.rd = (op >> 8) & 0xF;
@@ -178,7 +192,7 @@ namespace ssr::hw {
 
         i_cpu_handler handler = nullptr;
 
-        const std::unordered_map<u8, i_cpu_handler> opcode_map = {
+        static const std::unordered_map<u8, i_cpu_handler> r_opcode_map = {
             { 0b010, i_cpu_add },
             { 0b011, i_cpu_sub },
             { 0b100, i_cpu_ldm },
@@ -186,17 +200,32 @@ namespace ssr::hw {
             { 0b110, i_cpu_or },
             { 0b111, i_cpu_xor },
         }; 
+        
+        static const std::unordered_map<u8, i_cpu_handler> i_opcode_map = {
+            { 0b000, i_cpu_cpyi0 },
+            { 0b001, i_cpu_cpyi1 },
+            { 0b010, i_cpu_cpyi2 },
+            { 0b011, i_cpu_cpyi3 },
+            { 0b100, i_cpu_addi },
+            { 0b101, i_cpu_cmpi },
+            { 0b110, i_cpu_jmp },
+            { 0b111, i_cpu_jal },
+        }; 
 
-        switch (ins.opcode) {
-            case 0b000:
-                handler = decode_extra(ins);
-                break;
-            case 0b001:
-                handler = decode_extra2(ins);
-                break;
-            default:
-                handler = opcode_map.at(ins.opcode);
-                break;
+        if (ins.it_rt_bit == 1) {
+            switch (ins.opcode) {
+                case 0b000:
+                    handler = decode_extra(ins);
+                    break;
+                case 0b001:
+                    handler = decode_extra2(ins);
+                    break;
+                default:
+                    handler = r_opcode_map.at(ins.opcode);
+                    break;
+            }
+        } else {
+            handler = i_opcode_map.at(ins.opcode);
         }
 
         ins.handler = handler;
@@ -212,15 +241,18 @@ namespace ssr::hw {
             n = std::numeric_limits<u64>::max();
         }
 
-        while (n--) {
+        while (n-- && !sig_stop) {
             u16 op = fetch();
-            spdlog::debug("Exec: {:04X}", op);
+
+            bool mib_this_instr_old = mib_this_instr;
 
             execute(decode(op));
 
-            if (pending_interrupt_vec.has_value()) {
+            if (mib_this_instr_old && mib_this_instr) {
+                mib_this_instr = false;
                 flags.ib = mib_old_ib_state.value();
                 mib_old_ib_state = std::nullopt;
+                ins_bhv = {};
             }
         }
     }
@@ -291,6 +323,11 @@ namespace ssr::hw {
     }
 
     u32 cpu::cpuid(u32 arg) noexcept {
+        switch (arg) {
+            case 0:
+                return cpuid_cap_div_support;
+        }
+
         return 0xFFFF'FFFF;
     }
 }

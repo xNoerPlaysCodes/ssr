@@ -7,8 +7,9 @@ namespace ssr {
         if (!ins.cpu->ensure_privileged()) {
             return;
         }
-        u32 port = ins.cpu->r_read(ins.ra);
-        u32 value = ins.cpu->r_read(ins.rb);
+
+        u32 port = ins.cpu->r_read(ins.rb);
+        u32 value = ins.cpu->r_read(ins.ra);
 
         if (ins.cpu->ins_bhv.is(hw::cpu::bhv_class::access_width, hw::cpu::_32)) {
             ins.cpu->p_write32(port, value);

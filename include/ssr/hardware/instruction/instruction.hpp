@@ -13,6 +13,7 @@ namespace ssr {
     struct instruction {
         i_cpu_handler handler = nullptr;
         hw::cpu *cpu = nullptr;
+        u16 entire = 0;
         u8 it_rt_bit : 1;
         u8 opcode : 3;
         u8 rd : 4;

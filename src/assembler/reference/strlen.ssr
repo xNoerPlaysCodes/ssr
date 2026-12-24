@@ -1,5 +1,5 @@
 strlen:
-    xor %r6, %r6, %r6
+    clr %r6
 strlen_loop:
     #byte ldm %r7, [%r1, $0]
     cmp %r7, %r0

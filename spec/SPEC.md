@@ -4,6 +4,13 @@
 - One 32-bit Program Counter.
 - Sixteen 32-bit Integer GPRs
 
+Reset value for all registers, except the following, is undefined.
+
+|Register|Reset Value|
+|--------|-----------|
+|PC|0x1000|
+|CR0|0x0|
+
 |Moniker|Conventional/HW Usage|
 |-------|--------------|
 |R0|(HW) Always read as 0, writes are ignored|
@@ -68,7 +75,7 @@
 |x5|InvalidPMIODeviceAccess|
 |x6|MisalignedMemoryAccess|
 |x7|InvalidCR0Value|
-|x8|Reserved|
+|x8|InvalidMIBUsage|
 |x9|Reserved|
 |xA|Reserved|
 |xB|Reserved|
@@ -112,7 +119,8 @@ Immediate:
 |11..0|Offset|
 
 # ISA
-**NOTE:** Instructions marked with * are only available while (PLB == 0)
+> [!NOTE]
+> Instructions marked with * are only available while PLB is unset, i.e. in a privileged context only
 ## R-Type
 |Opcode|Moniker|Usage|
 |------|-------|-----|
@@ -128,7 +136,10 @@ Immediate:
 ### EXTRA
 Use field rD as index, rB & rA as arguments
 
-**NOTE:** JMP instructions in this section combine rA and rB fields to get an 8-bit immediate.
+> [!NOTE]
+> JMP instructions in this section combine rA and rB fields to get an 8-bit immediate.
+> SLL, SRL, SRA use the rA field as a literal.
+
 |Opcode|Moniker|Usage|
 |------|-------|-----|
 |x0|CMP|Compare|
@@ -209,7 +220,9 @@ Use field rB as index, rA as argument
 |x3|MFLR*|Move From LR|
 |x4|MTSPC*|Move To SPC|
 |x5|MFSPC*|Move From SPC|
-|x6..xF|...|Reserved|
+|x6|ZEXTB|Zero Extend Byte|
+|x7|ZEXTH|Zero Extend Halfword|
+|x8..xF|...|Reserved|
 
 ## I-Type
 |Opcode|Moniker|Usage|
@@ -222,6 +235,45 @@ Use field rB as index, rA as argument
 |101|CMPI|Compare with Immediate|
 |110|JMP|JMP offset|
 |111|JAL|JMP and Link offset|
+
+# MODINSBHV
+> [!NOTE]
+> rB or rA having a value of 0 is illegal.
+> rA is the class, rB is the modifier
+
+|rA|Usage|
+|--|-----|
+|x1|Access Width|
+|x2|Overflow Type|
+|x3|Comparison Type|
+|x4..xF|Reserved|
+
+## Access Width
+|rB|Usage|
+|--|-----|
+|x1|32-bit|
+|x2|16-bit|
+|x3|8-bit|
+|x3..xF|Undefined|
+
+## Overflow/Comparison Type
+|rB|Usage|
+|--|-----|
+|x1|Unsigned|
+|x2|Signed|
+|x3..xF|Undefined|
+
+# CPUID
+|Leaf|Returns|
+|----|------|
+|x0|Capabilities|
+|...|Reserved|
+
+## Capabilities
+|Bit(s)|Usage|
+|------|-----|
+|0|DIV/DIVU supported|
+|1..31|Reserved|
 
 # Memory Mapped Hardware Structures
 At the highest address of usable memory a hardware configuration structure for the kernel lies, its layout is:
@@ -236,21 +288,16 @@ struct ssr_hw_cfg {
 ```
 ; Comments
 .directive
-.directive = value
-.directive_fn(values)
-.directive_fn2(a, b, c)
+.directive args...
 
 strlen:
-    or %r6, %r6, %r0 ; copy
+    clr %r6
 strlen_loop:
-    modinsbhv #width:8
-    ldm %r7, [%r1, $0]
+    #byte ldm %r7, [%r1, $0]
     cmp %r7, %r0
-    ; OR: cmpi %r1, $0
-    je strlen_exit
-    addi %r1, $1
     addi %r6, $1
-    jne strlen_loop
+    addi %r1, $1
+    jne ^strlen_loop
 strlen_exit:
     ret
 
@@ -258,9 +305,9 @@ _entry:
     cpuid %r0 ; for the trolls
     addi %sp, $-128
     ldm %r1, [%sp, $0]
-    jal strlen
+    jal ^strlen
 hang:
     di
     halt
-    jmp hang
+    jmp ^hang
 ```

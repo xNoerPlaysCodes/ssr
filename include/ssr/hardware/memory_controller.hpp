@@ -1,6 +1,7 @@
 #pragma once
 
 #include "nutils/types.hpp"
+
 namespace ssr::hw {
     struct memory_controller {
         u32 init_ram_sz = 0;

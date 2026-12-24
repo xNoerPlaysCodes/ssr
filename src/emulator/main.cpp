@@ -1,6 +1,7 @@
 #include "CLI/CLI.hpp"
 #include "nutils/types.hpp"
 #include "ssr/hardware/cpu.hpp"
+#include "ssr/ssr.hpp"
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -44,7 +45,7 @@ int main(i32 argc, char *argv[]) {
     f.close();
 
     ssr::hw::cpu cpu { new u8[65536], 65536 };
-    std::memcpy(cpu.memory, data.data(), std::min(data.size(), static_cast<size_t>(cpu.memory_sz)));
+    std::memcpy(cpu.memory + ssr::reset_vector, data.data(), std::min(data.size(), static_cast<size_t>(cpu.memory_sz)));
 
     cpu.run();
 }

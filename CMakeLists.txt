@@ -42,6 +42,7 @@ add_executable(${PROJECT_NAME}emu
     src/emulator/main.cpp
     src/emulator/hardware/cpu.cpp
     src/emulator/hardware/memory_controller.cpp
+    src/emulator/hardware/serial_controller.cpp
     ${INSTRUCTION_SOURCES}
 )
 target_include_directories(${PROJECT_NAME}emu PRIVATE

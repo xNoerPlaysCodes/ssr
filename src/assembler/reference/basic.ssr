@@ -1,4 +1,9 @@
-a:
-str: .str "Hello, world!"
-b:
-    jmp ^a
+test:
+    jmp ^exit
+    nop
+    nop
+    nop
+
+exit:
+    li %r1, $0xFF
+    #byte out %r1, %r0

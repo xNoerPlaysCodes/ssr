@@ -5,23 +5,27 @@
 #include "ssr/hardware/hw.hpp"
 #include "ssr/hardware/instruction/instruction.hpp"
 #include "ssr/hardware/memory_controller.hpp"
+#include "ssr/hardware/serial_controller.hpp"
 #include "ssr/ssr.hpp"
 #include <optional>
 #include <unordered_map>
 namespace ssr::hw {
     struct cpu {
+        static constexpr u32 cpuid_cap_div_support = 1 << 0;
+
         enum class exception_id : u8 {
-            illegal_instruction,
+            illegal_instruction = 0,
             reserved_instruction,
             insufficient_privileges,
             division_error,
             arithmetic_error,
             invalid_pmio_device_access,
             misaligned_memory_access,
-            invalid_cr0_value
+            invalid_cr0_value,
+            invalid_mib_usage
         };
 
-        std::optional<u32> pending_interrupt_vec = std::nullopt;
+        bool mib_this_instr = 0;
         u8 *memory = nullptr;
         u32 memory_sz = {};
         u32 iregs[16] = {};
@@ -29,7 +33,7 @@ namespace ssr::hw {
         u32 exci = {};
         u32 ssp = {};
         u32 spc = {};
-        u32 cr0 = {};
+        u32 cr0 = ssr::cr0_reset;
         u32 hi = {};
         u32 lo = {};
         u32 lr = {};
@@ -57,6 +61,7 @@ namespace ssr::hw {
         } flags;
 
         hw::memory_controller memory_controller;
+        hw::serial_controller serial_controller;
 
         std::unordered_map<u32, pmio_read8_f> pmio_read8_map;
         std::unordered_map<u32, pmio_read16_f> pmio_read16_map;
@@ -91,6 +96,8 @@ namespace ssr::hw {
                     && this->bhv == bhv;
             }
         } ins_bhv;
+        
+        bool sig_stop = false;
 
         constexpr u32 r_read(u8 idx) noexcept {
             iregs[0] = 0;
@@ -103,7 +110,7 @@ namespace ssr::hw {
         }
 
         constexpr void call(u32 addr) noexcept {
-            iregs[15] = pc;
+            lr = pc;
             pc = addr;
         }
 

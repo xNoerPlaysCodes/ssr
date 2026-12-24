@@ -5,19 +5,19 @@
 namespace ssr {
     void i_cpu_sll(const instruction &ins) noexcept {
         u32 val = ins.cpu->r_read(ins.rb);
-        u8 sa = ins.ra == 0 ? 16 : ins.ra;
+        u8 sa = ins.ra;
         ins.cpu->r_write(ins.rb, val << sa);
     }
 
     void i_cpu_srl(const instruction &ins) noexcept {
         u32 val = ins.cpu->r_read(ins.rb);
-        u8 sa = ins.ra == 0 ? 16 : ins.ra;
+        u8 sa = ins.ra;
         ins.cpu->r_write(ins.rb, val >> sa);
     }
     
     void i_cpu_sra(const instruction &ins) noexcept {
         i32 val = std::bit_cast<i32>(ins.cpu->r_read(ins.rb)); 
-        val >>= ins.ra == 0 ? 16 : ins.ra; // field:ra 
+        val >>= ins.ra; // field:ra 
         ins.cpu->r_write(ins.rb, std::bit_cast<u32>(val));
     }
 

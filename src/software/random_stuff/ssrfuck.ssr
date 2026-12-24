@@ -1,0 +1,41 @@
+; ---------------------
+; Brainfuck Interpreter
+; ---------------------
+
+jmp ^_entry_trampoline
+
+code: .str "++++++++++[>+>+++>+++++++>++++++++++<<<<-]>>>+++++++++++++..-.------------.+++++++++++++++.------------------.++++++++.<++.>>+++++++++++++++.------------------.++++++++++++++++++++++++.------.<<.>>-----------.+.<<++++++++++++++."
+
+_entry_trampoline:
+    jmp ^_entry
+
+dram_init:
+    #byte out %r0, %r0 ; Request DRAM Initialize
+L0:
+    in %r7, %r0 ; Read port 0
+    cmp %r7, %r0 ; 0 = Not ready yet
+    je ^L0
+L1:
+    in %vret, %r0 ; Return amount of bytes of RAM available
+    ret
+
+print:
+L2:
+    #byte ldm %t0, [%a0, $0] ; t0 = *a0
+    cmp %t0, %r0 ; t0 == 0
+    je ^L3
+
+    addi %a0, $1 ; ++a0
+    li %t1, $2
+    #byte out %t1, %t0 ; port[t1] = t0
+    jmp ^L2
+L3:
+    ret
+
+_entry:
+    li %a0, $code
+    jal ^print
+    jmp ^exit
+exit:
+    li %t0, $255
+    #byte out %t0, %r0
