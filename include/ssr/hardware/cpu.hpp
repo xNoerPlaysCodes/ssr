@@ -30,7 +30,7 @@ namespace ssr::hw {
         u32 memory_sz = {};
         u32 iregs[16] = {};
         u32 pc = ssr::reset_vector;
-        u32 exci = {};
+        u32 exci = ssr::exci_reset;
         u32 ssp = {};
         u32 spc = {};
         u32 cr0 = ssr::cr0_reset;
@@ -40,11 +40,11 @@ namespace ssr::hw {
         u32 ksp = {};
         std::optional<bool> mib_old_ib_state = std::nullopt;
         struct {
-            u8 ib : 1;
-            u8 cgrb : 1;
-            u8 clsb : 1;
-            u8 ceb : 1;
-            u8 plb : 1;
+            u8 ib : 1 = 0;
+            u8 cgrb : 1 = 0;
+            u8 clsb : 1 = 0;
+            u8 ceb : 1 = 0;
+            u8 plb : 1 = 0;
 
             constexpr u8 read() const noexcept {
                 return (ib << 7) | (clsb << 3) | (cgrb << 2)

@@ -9,7 +9,15 @@ Reset value for all registers, except the following, is undefined.
 |Register|Reset Value|
 |--------|-----------|
 |PC|0x1000|
-|CR0|0x0|
+|CR0|0|
+|FLAGS.IB|0|
+|FLAGS.CLSB|0|
+|FLAGS.CGRB|0|
+|FLAGS.CEB|0|
+|FLAGS.PLB|0|
+|EXCI.EARG|0|
+|EXCI.ACTIVE|0|
+|EXCI.EID|0|
 
 |Moniker|Conventional/HW Usage|
 |-------|--------------|
