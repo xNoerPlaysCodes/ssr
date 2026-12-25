@@ -32,7 +32,7 @@ namespace ssr {
     }
 
     void i_cpu_addi(const instruction &ins) noexcept {
-        u32 a = ins.cpu->r_read(ins.ra);
+        u32 a = ins.cpu->r_read(ins.rd);
         u32 b = se_16_32(se_8_16(ins.i_imm));
         u32 val = a + b;
         i64 val64 = static_cast<i64>(std::bit_cast<i64>(se_32_64(a)) + std::bit_cast<i64>(se_32_64(b)));

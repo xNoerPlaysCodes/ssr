@@ -7,4 +7,5 @@ strlen_loop:
     addi %r1, $1
     jne ^strlen_loop
 strlen_exit:
+    subi %vret, $1
     ret

@@ -86,6 +86,8 @@ INSTRUCTIONS = {
     'mflr':    [3, 2],
     'mtspc':   [4, 2],
     'mfspc':   [5, 2],
+    'zextb':   [6, 2],
+    'zexth':   [7, 2],
 
     # I-type: opcode field, args register + imm8
     'cpyi0': [0, 2, 0],
@@ -124,7 +126,9 @@ PSEUDO_INSTRUCTIONS = {
         'clr': [-1, 2],
         'li': [-1, 2, 0],
         'push': [-1, 2],
-        'pop': [-1, 2]
+        'pop': [-1, 2],
+        'subi':  [-1, 2, 0],
+        'nop0000': [-1]
 }
 
 
@@ -145,7 +149,7 @@ class Token:
     type_ = 0
 
     IDENTIFIER = 1
-    LINETERM = 2
+    EOL = 2
     REGISTER = 3
     LABEL_OFF = 4
     LBRACKET = 5
@@ -169,8 +173,8 @@ class Token:
         match self.type_:
             case Token.IDENTIFIER:
                 return "Identifier"
-            case Token.LINETERM:
-                return "LineTerm"
+            case Token.EOL:
+                return "EOL"
             case Token.REGISTER:
                 return "Register"
             case Token.LABEL_OFF:
@@ -304,11 +308,14 @@ class Lexer:
                     continue
                 elif Lexer.is_tok_chr(c):
                     flush_tokens()
-            tokens.append(Token(line + "\\n", len(line), 2, line_number, Token.LINETERM))
+            tokens.append(Token(line, len(line), 1, line_number, Token.EOL))
             line_number += 1
+        spacing = " " * 4
         if print_out:
-            from pprint import pprint
-            pprint(tokens, indent=4, width=120)
+            print("Lexed Output: [")
+            for tok in tokens:
+                print(f"{spacing}{tok},")
+            print("]")
         return tokens
 
 
@@ -339,10 +346,6 @@ class Instruction:
 
         def __repr__(self):
             return f"IArg({self.type_str()}, {self.value})"
-    tokens = []
-    opcode = ""
-    args = []
-    mib_prefix = ""
 
     def __init__(self, tokens, opcode, args, mib_prefix=None):
         self.tokens = tokens
@@ -370,11 +373,10 @@ class Directive:
 
 
 class Parser:
-    tokens = []
-    ptr = 0
-
-    def __init__(self, tokens: list[Token]):
+    def __init__(self, tokens: list[Token], print_debug=False):
         self.tokens = tokens
+        self.ptr = 0
+        self.print_debug = print_debug
 
     def consume(self, tok_type):
         if self.ptr + 1 >= len(self.tokens):
@@ -407,7 +409,7 @@ class Parser:
     def advance(self):
         self.ptr += 1
 
-    def parse(self) -> dict[str, Instruction | Token]:
+    def parse(self) -> dict[str, list[Instruction | Directive]]:
         active_label = "__nolabel__"
         emitted_instructions = {
                 active_label: []
@@ -416,19 +418,21 @@ class Parser:
         while self.ptr < len(self.tokens):
             root = self.peek()
             start = self.ptr
-            if root.is_(Token.LINETERM):
+            if root.is_(Token.EOL):
                 self.advance()
             elif root.is_(Token.LABEL_DECL):
                 active_label = root.content()
                 assert active_label[-1:] == ':'
                 active_label = active_label[0:-1]
+                if active_label == "__nolabel__":
+                    error(root, "declaration of label with reserved name")
                 if active_label in emitted_instructions:
                     error(root, "duplicate declaration of label")
                 emitted_instructions[active_label] = []
                 self.advance()
             elif root.is_(Token.INSTRUCTION) or root.is_(Token.PSEUDO_INSTRUCTION):
                 instr = Instruction([], root.content(), [], mib_prefix)
-                while not self.peek().is_(Token.LINETERM):
+                while not self.peek().is_(Token.EOL):
                     if self.peek().is_(Token.REGISTER):
                         val = None
                         if self.peek().content() in REGISTER_ALIAS_MAP:
@@ -468,25 +472,32 @@ class Parser:
                         Token.CONSTANT,
                         Token.REGISTER,
                         Token.LABEL_OFF,
-                        Token.LINETERM,
+                        Token.EOL,
                         Token.UNRESOLVED_CONSTANT
                     ])
                 instr.tokens = self.tokens[start:self.ptr]
                 mib_prefix = None
                 emitted_instructions[active_label].append(instr)
-                # pprint(instr)
             elif root.is_(Token.MIB_PREFIX):
                 mib_prefix = root.content().strip("#")
-                self.advance()
+                self.consume_if([Token.INSTRUCTION, Token.PSEUDO_INSTRUCTION])
             elif root.is_(Token.DIRECTIVE):
                 directive = Directive(root.content(), [])
-                while not self.peek().is_(Token.LINETERM):
+                while not self.peek().is_(Token.EOL):
                     directive.tokens.append(self.peek())
-                    self.consume_if([Token.CONSTANT, Token.UNRESOLVED_CONSTANT, Token.LINETERM])
+                    self.consume_if([Token.CONSTANT, Token.UNRESOLVED_CONSTANT, Token.EOL])
                 emitted_instructions[active_label].append(directive)
             else:
-                error(root, f"unknown token: '{root.type_str()}'")
-
+                error(root, f"unknown token: {root.type_str()}")
+        spacing = " " * 4
+        if self.print_debug:
+            print("Parsed Output: {")
+            for k, v in emitted_instructions.items():
+                v_str = ""
+                for item in v:
+                    v_str += f"{spacing*2}{item}\n"
+                print(f"{spacing*1}{k}: [\n{v_str}{spacing*1}],")
+            print("}")
         return emitted_instructions
 
 
@@ -545,6 +556,12 @@ class Encoder:
             if instr.args[pos].type_ != type_:
                 error(instr.tokens[pos + 1], f"expected {ordinal(pos+1)} argument to be {Instruction.Argument(type_, 0).type_str()}")
 
+        def mib_expect_opcodes(expected):
+            for op in expected:
+                if instr.opcode == op:
+                    return
+            error(instr.tokens[0], f"expected opcode to be in {expected}, got {instr.opcode}")
+
         opcode = instr.opcode
         ins_idx = None
         args_types = None
@@ -560,20 +577,31 @@ class Encoder:
             expect_arg(i, args_types[i])
 
         words = []
+        signed = False
+
+        if instr.opcode in ["cmpi", "addi"]:
+            signed = True
 
         if instr.mib_prefix is not None:
             ra_rb = []
             match instr.mib_prefix:
                 case "word":
                     ra_rb = [1, 1]
+                    mib_expect_opcodes(["ldm", "stm", "in", "out", "push", "pop", "nop"])
                 case "hword":
                     ra_rb = [1, 2]
+                    mib_expect_opcodes(["ldm", "stm", "in", "out", "push", "pop", "nop"])
                 case "byte":
                     ra_rb = [1, 3]
+                    mib_expect_opcodes(["ldm", "stm", "in", "out", "push", "pop", "nop"])
                 case "unsigned":
                     ra_rb = [3, 1]
+                    signed = False
+                    mib_expect_opcodes(["cmpi", "nop"])
                 case "signed":
                     ra_rb = [3, 2]
+                    signed = True
+                    mib_expect_opcodes(["cmpi", "nop"])
                 case _:
                     toks = [Token(instr.tokens[0].src, 0, len(instr.mib_prefix) + 1, instr.tokens[0].line, Token.MIB_PREFIX)]
                     toks = toks + instr.tokens
@@ -582,6 +610,13 @@ class Encoder:
                 Instruction.Argument(Instruction.Argument.REGISTER, ra_rb[1]),
                 Instruction.Argument(Instruction.Argument.REGISTER, ra_rb[0]),
             ]))
+
+        mib_access_widths = {
+            None: 4,
+            "word": 4,
+            "hword": 2,
+            "byte": 1,
+        }
 
         match opcode:
             case "mov":
@@ -628,7 +663,7 @@ class Encoder:
             case "push":
                 a = Encoder.encode(Instruction(instr.tokens * 2, "addi", [
                     Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
-                    Instruction.Argument(Instruction.Argument.IMMEDIATE, -4)
+                    Instruction.Argument(Instruction.Argument.IMMEDIATE, -mib_access_widths[instr.mib_prefix])
                 ]))
                 b = Encoder.encode(Instruction(instr.tokens * 2, "stm", [
                     Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
@@ -643,9 +678,14 @@ class Encoder:
                 ], instr.mib_prefix))
                 b = Encoder.encode(Instruction(instr.tokens * 2, "addi", [
                     Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
-                    Instruction.Argument(Instruction.Argument.IMMEDIATE, 4)
+                    Instruction.Argument(Instruction.Argument.IMMEDIATE, mib_access_widths[instr.mib_prefix])
                 ]))
                 return a + b
+            case "subi":
+                return Encoder.encode(Instruction(instr.tokens, "addi", [
+                    instr.args[0],
+                    Instruction.Argument(Instruction.Argument.IMMEDIATE, str(-eval(instr.args[1].value, eval_safe_globals)))
+                ]))
 
         if opcode in ["ei", "di", "iret", "ret", "halt", "nop"]:
             words.append(Encoder.build_rtype(0, 0x2, 0xF, ins_idx))
@@ -661,12 +701,12 @@ class Encoder:
         elif opcode in ["modinsbhv", "not", "neg", "mul", "div", "divu", "clz", "popcnt",
                         "sllv", "srlv", "srav"]:
             words.append(Encoder.build_rtype(1, ins_idx, instr.args[0].value, instr.args[1].value))
-        elif opcode in ["mtflags", "mfflags", "mtlr", "mflr", "mtspc", "mfspc"]:
+        elif opcode in ["mtflags", "mfflags", "mtlr", "mflr", "mtspc", "mfspc", "zextb", "zexth"]:
             words.append(Encoder.build_rtype(1, 0xF, ins_idx, instr.args[0].value))
         elif opcode in ["cpyi0", "cpyi1", "cpyi2", "cpyi3"]:
             words.append(Encoder.build_itype(instr.tokens[2], ins_idx, instr.args[0].value, instr.args[1].value))
         elif opcode in ["addi", "cmpi"]:
-            words.append(Encoder.build_itype(instr.tokens[2], ins_idx, instr.args[0].value, instr.args[1].value, True))
+            words.append(Encoder.build_itype(instr.tokens[2], ins_idx, instr.args[0].value, instr.args[1].value, signed))
         elif opcode in ["jmp", "jal"]:
             words.append(Encoder.build_joff(instr.tokens[1], ins_idx, instr.args[0].value))
         else:
@@ -878,14 +918,105 @@ class Assembler:
 
         return assembled
 
+# WARNING: Vibecoded disassembler
+class Disassembler:
+    EXTRA_RR     = {0: 'cmp', 1: 'cmpu', 9: 'in', 10: 'out', 11: 'xchg', 12: 'stm'}
+    EXTRA_JCC    = {3: 'je', 4: 'jne', 5: 'jgr', 6: 'jls', 7: 'jge', 8: 'jle'}
+    EXTRA_SHIFT  = {13: 'sll', 14: 'srl', 15: 'sra'}
+    EXTRA_D2     = {0: 'sextb', 1: 'sexth', 2: 'jmpr', 3: 'jalr', 4: 'int', 5: 'mtcr0',
+                    6: 'mfcr0', 7: 'mfssp', 8: 'mfexci', 9: 'mfhi', 10: 'mthi',
+                    11: 'mflo', 12: 'mtlo', 13: 'mtksp', 14: 'cpuid'}
+    EXTRA_D2_B15 = {0: 'ei', 1: 'di', 2: 'iret', 3: 'ret', 4: 'halt', 5: 'nop'}
+    EXTRA2_RR    = {1: 'not', 2: 'neg', 3: 'mul', 4: 'div', 5: 'divu', 6: 'clz',
+                    7: 'popcnt', 8: 'sllv', 9: 'srlv', 10: 'srav'}
+    EXTRA2_D15   = {0: 'mtflags', 1: 'mfflags', 2: 'mtlr', 3: 'mflr', 4: 'mtspc', 5: 'mfspc', 6: 'zextb', 7: 'zexth'}
+    RTYPE3       = {2: 'add', 3: 'sub', 5: 'and', 6: 'or', 7: 'xor'}
+
+    def sext(v: int, bits: int) -> int:
+        return v - (1 << bits) if v & (1 << (bits - 1)) else v
+
+    def reg(n: int) -> str:
+        return f"%r{n}"
+
+    def rel(off: int) -> str:
+        n = off
+        return f".{'+' if n >= 0 else '-'}{abs(n)}"
+
+    def decode_iwd(w: int) -> str | None:
+        # Returns the instruction text, or None if the iwd is reserved/unknown.
+        if w & 0x8000:
+            # ---- R-type ----
+            op = (w >> 12) & 7
+            rd = (w >> 8) & 0xF
+            rb = (w >> 4) & 0xF
+            ra = w & 0xF
+
+            if op == 0:  # EXTRA, rD = index
+                if rd in Disassembler.EXTRA_RR:
+                    return f"{Disassembler.EXTRA_RR[rd]} {Disassembler.reg(rb)}, {Disassembler.reg(ra)}"
+                if rd in Disassembler.EXTRA_JCC:
+                    return f"{Disassembler.EXTRA_JCC[rd]} {Disassembler.rel(Disassembler.sext((rb << 4) | ra, 8))}"
+                if rd in Disassembler.EXTRA_SHIFT:
+                    return f"{Disassembler.EXTRA_SHIFT[rd]} {Disassembler.reg(rb)}, ${ra}"
+                if rd == 2:
+                    if rb == 0xF:
+                        name = Disassembler.EXTRA_D2_B15.get(ra)
+                        return name
+                    name = Disassembler.EXTRA_D2.get(rb)
+                    return f"{name} {Disassembler.reg(ra)}" if name else None
+                return None
+
+            if op == 1:  # EXTRA2, rD = index
+                if rd == 0:
+                    return f"modinsbhv (class={ra}, bhv={rb})"
+                if rd in Disassembler.EXTRA2_RR:
+                    return f"{Disassembler.EXTRA2_RR[rd]} {Disassembler.reg(rb)}, {Disassembler.reg(ra)}"
+                if rd == 0xF:
+                    name = Disassembler.EXTRA2_D15.get(rb)
+                    return f"{name} {Disassembler.reg(ra)}" if name else None
+                return None
+
+            if op == 4:  # LDM: ra is a 4-bit offset
+                return f"ldm {Disassembler.reg(rd)}, [{Disassembler.reg(rb)}, ${ra}]"
+
+            name = Disassembler.RTYPE3[op]
+            return f"{name} {Disassembler.reg(rd)}, {Disassembler.reg(rb)}, {Disassembler.reg(ra)}"
+
+        # ---- I-type ----
+        op = (w >> 12) & 7
+        if op >= 6:  # JMP / JAL: 12-bit offset
+            name = 'jmp' if op == 6 else 'jal'
+            return f"{name} {Disassembler.rel(Disassembler.sext(w & 0xFFF, 12))}"
+
+        r = (w >> 8) & 0xF
+        imm = w & 0xFF
+        if op <= 3:
+            return f"cpyi{op} {Disassembler.reg(r)}, ${imm}"
+        if op == 4:
+            return f"addi {Disassembler.reg(r)}, ${Disassembler.sext(imm, 8)}"
+        return f"cmpi {Disassembler.reg(r)}, ${Disassembler.sext(imm, 8)}"
+
+    def disassemble(data: bytes, base: int = 0) -> list[str]:
+        lines = []
+        for i in range(len(data) // 2):
+            (w,) = struct.unpack_from("<H", data, i * 2)
+            text = Disassembler.decode_iwd(w)
+            if text is None:
+                text = f"unrecognized: 0x{w:04X}"
+            lines.append(f"{base + i:04X}: {w:04X}  {text}")
+        if len(data) % 2 != 0:
+            lines.append(f"; warning: {len(data) % 2} trailing byte(s) ignored")
+        return lines
+
 
 def main() -> int:
     colorama.init()
-    ap = argparse.ArgumentParser(description="SSR-ASM - Assembler")
+    ap = argparse.ArgumentParser(description="ssr-tools")
     ap.add_argument('input', nargs='?', help="Input file")
-    ap.add_argument('-o', '--output', required=True, help="output file")
-    ap.add_argument('-p', '--print-lexed', help="print lexed tokens", action="store_true")
+    ap.add_argument('-o', '--output', help="output file", default="a.out")
+    ap.add_argument('-p', '--print-debug', help="print debug info", action="store_true")
     ap.add_argument('-q', '--quiet', help="skip printing information about binary", action="store_true")
+    ap.add_argument('-d', '--disassemble', help='Diassembles input file', action="store_true")
     args = ap.parse_args()
 
     if not args.input:
@@ -896,6 +1027,18 @@ def main() -> int:
         print("error: input file doesn't exist")
         return -1
 
+    if args.disassemble:
+        p = Path(args.input)
+        if p.suffix == ".ssr":
+            print("Are you sure you want to disassemble a .ssr (a text, not binary) file?")
+            choice = input("(y/n): ")
+            if choice != "y":
+                print("Cancelled")
+                return 1
+
+        print("\n".join(Disassembler.disassemble(p.read_bytes())))
+        return 0
+
     code: str
     with open(args.input, "r") as f:
         code = f.read().strip()
@@ -903,8 +1046,8 @@ def main() -> int:
     global file_name
     file_name = Path(args.input).name
 
-    tokens = Lexer.lex(code, args.print_lexed)
-    parser = Parser(tokens)
+    tokens = Lexer.lex(code, args.print_debug)
+    parser = Parser(tokens, args.print_debug)
     instructions = parser.parse()
     assembler = Assembler(instructions)
 
@@ -916,7 +1059,7 @@ def main() -> int:
         f.close()
 
     if not args.quiet:
-        print(f"Assembled into {len(assembled)} IWDs ({len(assembled) * 2} bytes)")
+        print(f"Assembled into {len(assembled)} IWDs ({len(assembled) * 2} bytes) -> {args.output}")
     return 0
 
 

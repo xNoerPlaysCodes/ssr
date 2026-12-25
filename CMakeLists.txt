@@ -12,6 +12,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${BINARY_OUTPUT_DIRECTORY})
 project(${PROJECT_NAME} CXX)
 # Set CMake Build Type
 set(CMAKE_BUILD_TYPE Debug)
+option(SSR_BUILD_EXECUTABLE TRUE)
 include(FetchContent)
 FetchContent_Declare(
     spdlog
@@ -38,13 +39,24 @@ file(GLOB_RECURSE INSTRUCTION_SOURCES CONFIGURE_DEPENDS
     src/emulator/hardware/instruction/*.cpp
 )
 
-add_executable(${PROJECT_NAME}emu
-    src/emulator/main.cpp
+set(EMULATOR_SOURCES
     src/emulator/hardware/cpu.cpp
     src/emulator/hardware/memory_controller.cpp
     src/emulator/hardware/serial_controller.cpp
+    src/emulator/hardware/timer.cpp
     ${INSTRUCTION_SOURCES}
 )
+
+if (SSR_BUILD_EXECUTABLE)
+    add_executable(${PROJECT_NAME}emu
+        src/emulator/main.cpp
+        ${EMULATOR_SOURCES}
+    )
+else()
+    add_executable(${PROJECT_NAME}emu
+        ${EMULATOR_SOURCES}
+    )
+endif()
 target_include_directories(${PROJECT_NAME}emu PRIVATE
     ${INCLUDE_DIRS}
 )

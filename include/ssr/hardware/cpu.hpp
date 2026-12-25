@@ -6,8 +6,10 @@
 #include "ssr/hardware/instruction/instruction.hpp"
 #include "ssr/hardware/memory_controller.hpp"
 #include "ssr/hardware/serial_controller.hpp"
+#include "ssr/hardware/timer.hpp"
 #include "ssr/ssr.hpp"
 #include <optional>
+#include <string>
 #include <unordered_map>
 namespace ssr::hw {
     struct cpu {
@@ -62,6 +64,7 @@ namespace ssr::hw {
 
         hw::memory_controller memory_controller;
         hw::serial_controller serial_controller;
+        hw::timer timer;
 
         std::unordered_map<u32, pmio_read8_f> pmio_read8_map;
         std::unordered_map<u32, pmio_read16_f> pmio_read16_map;
@@ -123,35 +126,45 @@ namespace ssr::hw {
         void request_exception(exception_id id, u16 argument = 0) noexcept;
         void iret() noexcept;
 
-        i_cpu_handler decode_extra(const instruction &ins) noexcept;
-        i_cpu_handler decode_extra2(const instruction &ins) noexcept;
+        [[nodiscard]] std::string regdump() noexcept;
+
+        [[nodiscard]] i_cpu_handler decode_extra(const instruction &ins) noexcept;
+        [[nodiscard]] i_cpu_handler decode_extra2(const instruction &ins) noexcept;
 
         u16 fetch() noexcept;
-        instruction decode(u16 op) noexcept;
+        [[nodiscard]] instruction decode(u16 op) noexcept;
         void execute(const instruction &ins) noexcept;
 
         void run(u64 n = 0) noexcept;
 
-        u32 m_read32(u32 addr) noexcept;
-        u16 m_read16(u32 addr) noexcept;
-        u8 m_read8(u32 addr) noexcept;
+        [[nodiscard]] u32 m_read32(u32 addr) noexcept;
+        [[nodiscard]] u16 m_read16(u32 addr) noexcept;
+        [[nodiscard]] u8 m_read8(u32 addr) noexcept;
         
         void m_write32(u32 addr, u32 value) noexcept;
         void m_write16(u32 addr, u16 value) noexcept;
         void m_write8(u32 addr, u8 value) noexcept;
         
-        u32 p_read32(u32 port) noexcept;
-        u16 p_read16(u32 port) noexcept;
-        u8 p_read8(u32 port) noexcept;
+        [[nodiscard]] u32 p_read32(u32 port) noexcept;
+        [[nodiscard]] u16 p_read16(u32 port) noexcept;
+        [[nodiscard]] u8 p_read8(u32 port) noexcept;
         
         void p_write32(u32 port, u32 value) noexcept;
         void p_write16(u32 port, u16 value) noexcept;
         void p_write8(u32 port, u8 value) noexcept;
 
-        bool valid_cr0(u32 val) noexcept;
-        bool ensure_privileged() noexcept;
+        /// @brief Throws exception, do not throw by caller
+        void ensure_port_accessable(u32 port, const auto &pmio_map) noexcept {
+            if (pmio_map.find(port) == pmio_map.end()) {
+                request_exception(exception_id::invalid_pmio_device_access);
+            }
+        }
 
-        u32 cpuid(u32 arg) noexcept;
+        [[nodiscard]] bool valid_cr0(u32 val) noexcept;
+        /// @note Does NOT throw an exception, that's the caller's duty
+        [[nodiscard]] bool ensure_privileged() noexcept;
+
+        [[nodiscard]] u32 cpuid(u32 arg) noexcept;
 
         cpu(u8 *mem, u32 mem_sz) noexcept;
     };

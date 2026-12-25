@@ -14,7 +14,6 @@ str_bootloader_load_failed: .str "Bootloader loading failed, hanging..."
 _entry:
     jal ^dram_init
     mov %sp, %r6
-    addi %sp, $-1 ; Set SP to (RAM_SIZE - 1)
     li %a0, $str_hello_world
     jal ^fwsvc_print
     li %a0, $0x4000 ; Load bootloader to address
@@ -53,7 +52,7 @@ lb_read_word:
     stm [%a0], %t1
     addi %a0, $4
     cmp %t3, %r0
-    addi %t3, $-1
+    subi %t3, $1
     jne ^lb_read_word
 lb_finished:
     ret
@@ -116,7 +115,7 @@ int_prologue:
     li %r1, $0x3FF ; load AND immediate
     and %r12, %r11, %r12 ; AND it for low 10 bits -> r12
 
-    li %r11, $0x2000 ; Load IVT2 base constant
+    li %r11, $0x3000 ; Load IVT2 base constant
     li %r13, $4
     mul %r12, %r13 ; Scale exception ID by 4
     mflo %r12

@@ -1,6 +1,8 @@
 #include "nutils/types.hpp"
 #include "spdlog/spdlog.h"
+#include "ssr/hardware/hw.hpp"
 #include "ssr/hardware/instruction/instruction.hpp"
+#include <iostream>
 #include <ssr/hardware/cpu.hpp>
 #include <unordered_map>
 #include <array>
@@ -12,23 +14,36 @@ namespace ssr::hw {
     {
         memory_controller.init(sz);
 
-        pmio_read32_map[0x0] = [&]() -> u32 {
+        pmio_read32_map[port::dram_access] = [&]() -> u32 {
             return memory_controller.read32();
         };
 
-        pmio_write8_map[0x0] = [&](u8 value) -> void {
+        pmio_write8_map[port::dram_access] = [&](u8 value) -> void {
             memory_controller.write8(value);
         };
 
-        pmio_write8_map[0x2] = [&](u8 value) -> void {
+        pmio_write8_map[port::serial_write] = [&](u8 value) -> void {
             serial_controller.write8(value);
         };
 
-        pmio_write8_map[0xFF] = [&](u8 value) -> void {
-            spdlog::debug("VPORT: EMUSIG");
+        pmio_write8_map[port::timer] = [&](u8 value) -> void {
+            timer.write8(value);
+        };
+
+        pmio_read32_map[port::timer] = [&]() -> u32 {
+            return timer.value;
+        };
+
+        pmio_write8_map[port::emu_sig] = [&](u8 value) -> void {
+            spdlog::debug("vPort Write: EMU_SIG");
             switch (value) {
                 case 0:
+                    spdlog::info("Exiting");
                     this->sig_stop = true;
+                    break;
+                case 1:
+                    spdlog::info("Trigger Register Dump");
+                    std::cout << regdump();
                     break;
             }
         };
@@ -41,6 +56,25 @@ namespace ssr::hw {
         u16 op = memory[pc] | (memory[pc + 1] << 8);
         pc += 2;
         return op;
+    }
+
+    std::string cpu::regdump() noexcept {
+        return fmt::format(R"(r0: {:08X}, r1: {:08X}, r2: {:08X}, r3: {:08X},
+r4: {:08X}, r5: {:08X}, r6: {:08X}, r7: {:08X}
+r8: {:08X}, r9: {:08X}, r10: {:08X}, r11: {:08X}
+r12: {:08X}, r13: {:08X}, r14: {:08X}, r15: {:08X}
+
+PC: {:08X}
+SSP: {:08X}
+SPC: {:08X}
+CR0: {:08X}
+HI: {:08X}
+LO: {:08X}
+EXCI: {:08X}
+LR: {:08X}
+KSP: {:08X}
+FLAGS: {:08b}
+)", 0, iregs[1], iregs[2], iregs[3], iregs[4], iregs[5], iregs[6], iregs[7], iregs[8], iregs[9], iregs[10], iregs[11], iregs[12], iregs[13], iregs[14], iregs[15], pc, ssp, spc, cr0, hi, lo, exci, lr, ksp, flags.read());
     }
 
     i_cpu_handler cpu::decode_extra(const instruction &ins) noexcept {
@@ -115,13 +149,15 @@ namespace ssr::hw {
                     i_cpu_srav
                 }[ins.rd];
             case 0xF:
-                return std::array<i_cpu_handler, 6> {
+                return std::array<i_cpu_handler, 8> {
                     i_cpu_mtflags,
                     i_cpu_mfflags,
                     i_cpu_mtlr,
                     i_cpu_mflr,
                     i_cpu_mtspc,
                     i_cpu_mfspc,
+                    i_cpu_zextb,
+                    i_cpu_zexth
                 }[ins.rb];
         }
     }
@@ -240,7 +276,7 @@ namespace ssr::hw {
         if (n == 0) {
             n = std::numeric_limits<u64>::max();
         }
-
+        
         while (n-- && !sig_stop) {
             u16 op = fetch();
 
@@ -253,6 +289,11 @@ namespace ssr::hw {
                 flags.ib = mib_old_ib_state.value();
                 mib_old_ib_state = std::nullopt;
                 ins_bhv = {};
+            }
+
+            ++timer.value;
+            if (timer.fire_irq()) {
+                request_exception(irq::timer, timer.value);
             }
         }
     }
@@ -295,30 +336,36 @@ namespace ssr::hw {
     }
     
     u32 cpu::p_read32(u32 port) noexcept {
+        ensure_port_accessable(port, pmio_read32_map);
         return pmio_read32_map.at(port)();
     }
 
     u16 cpu::p_read16(u32 port) noexcept {
+        ensure_port_accessable(port, pmio_read16_map);
         return pmio_read16_map.at(port)();
     }
 
     u8 cpu::p_read8(u32 port) noexcept {
+        ensure_port_accessable(port, pmio_read8_map);
         return pmio_read8_map.at(port)();
     }
     
     void cpu::p_write32(u32 port, u32 value) noexcept {
+        ensure_port_accessable(port, pmio_write32_map);
         pmio_write32_map.at(port)(value);
     }
 
     void cpu::p_write16(u32 port, u16 value) noexcept {
+        ensure_port_accessable(port, pmio_write16_map);
         pmio_write16_map.at(port)(value);
     }
 
     void cpu::p_write8(u32 port, u8 value) noexcept {
+        ensure_port_accessable(port, pmio_write8_map);
         pmio_write8_map.at(port)(value);
     }
 
-    bool cpu::valid_cr0(u32 value) noexcept {
+    bool cpu::valid_cr0([[maybe_unused]] u32 value) noexcept {
         return true;
     }
 

@@ -262,7 +262,7 @@ Use field rB as index, rA as argument
 |x1|32-bit|
 |x2|16-bit|
 |x3|8-bit|
-|x3..xF|Undefined|
+|x4..xF|Undefined|
 
 ## Overflow/Comparison Type
 |rB|Usage|
@@ -283,14 +283,6 @@ Use field rB as index, rA as argument
 |0|DIV/DIVU supported|
 |1..31|Reserved|
 
-# Memory Mapped Hardware Structures
-At the highest address of usable memory a hardware configuration structure for the kernel lies, its layout is:
-```c
-struct ssr_hw_cfg {
-    // TODO: Yeah
-};
-```
-
 # Software
 ## Assembly Syntax
 ```
@@ -299,19 +291,20 @@ struct ssr_hw_cfg {
 .directive args...
 
 strlen:
-    clr %r6
+    clr %vret
 strlen_loop:
-    #byte ldm %r7, [%r1, $0]
-    cmp %r7, %r0
-    addi %r6, $1
-    addi %r1, $1
+    #byte ldm %t0, [%a0, $0] ; expanded to 2 instructions
+    cmp %t0, %r0
+    addi %vret, $1
+    addi %a0, $1
     jne ^strlen_loop
 strlen_exit:
+    subi %vret, $1
     ret
 
 _entry:
     cpuid %r0 ; for the trolls
-    addi %sp, $-128
+    subi %sp, $128
     ldm %r1, [%sp, $0]
     jal ^strlen
 hang:

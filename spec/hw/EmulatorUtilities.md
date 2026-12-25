@@ -23,7 +23,7 @@ R: See EMU_SIG_R
 
 # Routines
 ## EMU_SIG_W
-Write 0 = Stop Emulator
+Write 0 = Stop Emulator, 1 = Register Dump
 
 ## EMU_SIG_R
 Undefined.

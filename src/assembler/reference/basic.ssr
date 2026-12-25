@@ -1,9 +1,27 @@
-test:
+jmp ^_entry
+
+string: .str "SSRFuck says hi."
+
+strlen:
+    clr %r6
+strlen_loop:
+    #byte ldm %r7, [%r1, $0]
+    cmp %r7, %r0
+    addi %r6, $1
+    addi %r1, $1
+    jne ^strlen_loop
+strlen_exit:
+    subi %vret, $1
+    ret
+
+_entry:
+    li %a0, $string
+    jal ^strlen
     jmp ^exit
-    nop
-    nop
-    nop
 
 exit:
     li %r1, $0xFF
+    mov %r2, %r0
+    addi %r2, $1
+    #byte out %r1, %r2
     #byte out %r1, %r0
