@@ -13,7 +13,9 @@ namespace ssr::hw {
         , memory_sz(sz)
     {
         memory_controller.init(sz);
+        disk_controller.init({});
 
+        // Memory Controller
         pmio_read32_map[port::dram_access] = [&]() -> u32 {
             return memory_controller.read32();
         };
@@ -22,16 +24,31 @@ namespace ssr::hw {
             memory_controller.write8(value);
         };
 
+        // Serial Controller
         pmio_write8_map[port::serial_write] = [&](u8 value) -> void {
             serial_controller.write8(value);
         };
 
+        // Timer
         pmio_write8_map[port::timer] = [&](u8 value) -> void {
             timer.write8(value);
         };
 
         pmio_read32_map[port::timer] = [&]() -> u32 {
             return timer.value;
+        };
+
+        // Disk Controller
+        pmio_read32_map[port::disk_read] = [&]() -> u32 {
+            return disk_controller.read();
+        };
+
+        pmio_write32_map[port::disk_read] = [&](u32 data) -> void {
+            disk_controller.disk_prep_read(data);
+        };
+
+        pmio_read8_map[port::disk_ready] = [&]() -> u8 {
+            return disk_controller.query_readiness();
         };
 
         pmio_write8_map[port::emu_sig] = [&](u8 value) -> void {
@@ -74,7 +91,7 @@ EXCI: {:08X}
 LR: {:08X}
 KSP: {:08X}
 FLAGS: {:08b}
-)", 0, iregs[1], iregs[2], iregs[3], iregs[4], iregs[5], iregs[6], iregs[7], iregs[8], iregs[9], iregs[10], iregs[11], iregs[12], iregs[13], iregs[14], iregs[15], pc, ssp, spc, cr0, hi, lo, exci, lr, ksp, flags.read());
+)", 0, iregs[1], iregs[2], iregs[3], iregs[4], iregs[5], iregs[6], iregs[7], iregs[8], iregs[9], iregs[10], iregs[11], iregs[12], iregs[13], iregs[14], iregs[15], pc, ssp, spc, cr0.read(), hi, lo, exci, lr, ksp, flags.read());
     }
 
     i_cpu_handler cpu::decode_extra(const instruction &ins) noexcept {
@@ -177,7 +194,7 @@ FLAGS: {:08b}
             std::terminate();
         }
 
-        if (flags.ib == 0 && mib_old_ib_state.has_value()) {
+        if (cr0.ib == 0 && mib_old_ib_state.has_value()) {
             pending = exception {
                 .id = id,
                 .argument = argument
@@ -202,7 +219,7 @@ FLAGS: {:08b}
         exci |= 1u << 10; // Set ACTIVE bit
         exci |= id & 0x3FF; // Change low 10 bits of EXCI to EID
 
-        flags.ib = 0;
+        cr0.ib = 0;
     }
 
     void cpu::iret() noexcept {
@@ -210,7 +227,7 @@ FLAGS: {:08b}
         r_write(15, ssp);
         exci &= ~(1u << 10); // Clear ACTIVE bit
         exci &= ~(0xFFFF0000u);
-        flags.ib = 1;
+        cr0.ib = 1;
     }
 
     instruction cpu::decode(u16 op) noexcept {
@@ -286,7 +303,7 @@ FLAGS: {:08b}
 
             if (mib_this_instr_old && mib_this_instr) {
                 mib_this_instr = false;
-                flags.ib = mib_old_ib_state.value();
+                cr0.ib = mib_old_ib_state.value();
                 mib_old_ib_state = std::nullopt;
                 ins_bhv = {};
             }
@@ -299,7 +316,7 @@ FLAGS: {:08b}
     }
 
     bool cpu::ensure_privileged() noexcept {
-        if (flags.plb == 0) {
+        if (cr0.plb == 0) {
             return true;
         } else {
             request_exception(exception_id::insufficient_privileges);
@@ -366,13 +383,26 @@ FLAGS: {:08b}
     }
 
     bool cpu::valid_cr0([[maybe_unused]] u32 value) noexcept {
+        // Bit 0: PLB
+        // Privilege Bit (Privilege Selector)
+        // 0 = Privileged
+        // 1 = Unprivileged
+        //
+        // Bit 1: IB
+        // Interrupt Bit (Master Interrupt Enable Bit)
+        // 0 = Interrupts Disabled
+        // 1 = Interrupts Enabled
+        //
+        // Bits 0, 1: No need for verification of values, not mutually
+        // exclusive with any other bits
+        
         return true;
     }
 
     u32 cpu::cpuid(u32 arg) noexcept {
         switch (arg) {
             case 0:
-                return cpuid_cap_div_support;
+                return 0;
         }
 
         return 0xFFFF'FFFF;

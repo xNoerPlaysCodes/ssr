@@ -125,6 +125,7 @@ PSEUDO_INSTRUCTIONS = {
         'mov': [-1, 2, 2],
         'clr': [-1, 2],
         'li': [-1, 2, 0],
+        'movi': [-1, 2, 0],
         'push': [-1, 2],
         'pop': [-1, 2],
         'subi':  [-1, 2, 0],
@@ -623,7 +624,7 @@ class Encoder:
                 return Encoder.encode(Instruction([], "or", [instr.args[0], instr.args[1], instr.args[1]]))
             case "clr":
                 return Encoder.encode(Instruction([], "xor", instr.args * 3))
-            case "li":
+            case "li" | "movi":
                 if not is_constant_expression(str(instr.args[1].value)):
                     error(instr.tokens[1 + 1], "expected constant expression")
                 full_value = eval(str(instr.args[1].value), eval_safe_globals)
@@ -821,7 +822,7 @@ class Assembler:
                 # MIB "prefix" is a separate instruction
                 if elm.mib_prefix is not None:
                     accum_label_offset += 1
-                if elm.opcode == "li":
+                if elm.opcode in ["li", "movi"]:
                     accum_label_offset += 1 + 3
                 if elm.opcode in ["push", "pop"]:
                     accum_label_offset += 1
@@ -863,7 +864,7 @@ class Assembler:
                     cur_offset += 1
                     if instr.mib_prefix is not None:
                         cur_offset += 1
-                    if instr.opcode == "li":
+                    if instr.opcode in ["li", "movi"]:
                         cur_offset += 1 + 3
                     if instr.opcode in ["push", "pop"]:
                         cur_offset += 1

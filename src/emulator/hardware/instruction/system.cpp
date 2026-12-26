@@ -17,7 +17,7 @@ namespace ssr {
             ins.cpu->request_exception(hw::cpu::exception_id::invalid_cr0_value);
             return;
         }
-        ins.cpu->cr0 = value;
+        ins.cpu->cr0.write(value);
     }
 
     void i_cpu_mtflags(const instruction &ins) noexcept {
@@ -74,7 +74,7 @@ namespace ssr {
             return;
         }
 
-        ins.cpu->r_write(ins.ra, ins.cpu->cr0);
+        ins.cpu->r_write(ins.ra, ins.cpu->cr0.read());
     }
 
     void i_cpu_mfssp(const instruction &ins) noexcept {
@@ -126,7 +126,7 @@ namespace ssr {
             return;
         }
 
-        ins.cpu->flags.ib = 1;
+        ins.cpu->cr0.ib = 1;
     }
     
     void i_cpu_di(const instruction &ins) noexcept {
@@ -134,7 +134,7 @@ namespace ssr {
             return;
         }
 
-        ins.cpu->flags.ib = 0;
+        ins.cpu->cr0.ib = 0;
     }
 
     void i_cpu_iret(const instruction &ins) noexcept {

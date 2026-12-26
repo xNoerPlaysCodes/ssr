@@ -1,4 +1,16 @@
-.org
+.org 0x4000
 
 _entry:
-    nop
+    movi %a0, $0
+    jal ^set_timer_fire
+
+    ; it's interrupt time baby
+    ; we're still using the firmware's
+    ; default IVTs
+    ei
+hang:
+    jmp ^hang
+
+set_timer_fire:
+    movi %t0, $1
+    #byte out %t0, %a0

@@ -10,11 +10,11 @@ Reset value for all registers, except the following, is undefined.
 |--------|-----------|
 |PC|0x1000|
 |CR0|0|
-|FLAGS.IB|0|
 |FLAGS.CLSB|0|
 |FLAGS.CGRB|0|
 |FLAGS.CEB|0|
-|FLAGS.PLB|0|
+|CR0.IB|0|
+|CR0.PLB|0|
 |EXCI.EARG|0|
 |EXCI.ACTIVE|0|
 |EXCI.EID|0|
@@ -45,7 +45,9 @@ Reset value for all registers, except the following, is undefined.
 ### CR0 Layout
 |Bit|Moniker|Usage|
 |---|-------|-----|
-|31..0|...|Reserved|
+|31..2|...|Reserved|
+|1|IB|Master Interrupt Control Bit|
+|0|PLB|Privilege control Bit|
 
 ### EXCI Layout
 |Bit|Moniker|Usage|
@@ -58,12 +60,11 @@ Reset value for all registers, except the following, is undefined.
 ### FLAGS Layout
 |Bit|Mnemonic|Moniker|Usage|
 |---|--------|-------|-----|
-|7|IB|Interrupt Bit|0=Disabled, 1=Enabled|
-|6..4|...|...|Reserved|
+|7..4|...|...|Reserved|
 |3|CLSB|Comparison Less Bit|computed from cmp|
 |2|CGRB|Comparison Greater Bit|computed from cmp|
 |1|CEB|Comparison Equal Bit|computed from cmp|
-|0|PLB|Privilege Bit|0=Privileged, 1=Unprivileged|
+|0|...|...|Reserved|
 
 ## Exceptions
 |Range|Type|

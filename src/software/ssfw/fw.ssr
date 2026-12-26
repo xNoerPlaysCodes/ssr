@@ -14,14 +14,14 @@ str_bootloader_load_failed: .str "Bootloader loading failed, hanging..."
 _entry:
     jal ^dram_init
     mov %sp, %r6
-    li %a0, $str_hello_world
+    movi %a0, $str_hello_world
     jal ^fwsvc_print
-    li %a0, $0x4000 ; Load bootloader to address
+    movi %a0, $0x4000 ; Load bootloader to address
     mov %s0, %a0
     jal ^load_bootloader ; PS: clobbers %a0 (%r1)
     jmpr %s0 ; handoff to bootloader
 fail_load:
-    li %a0, $str_bootloader_load_failed
+    movi %a0, $str_bootloader_load_failed
     jal ^fwsvc_print
 hang:
     jmp ^hang
@@ -39,9 +39,9 @@ L1:
 
 ; Load 128 words (512 bytes) from DISK
 load_bootloader:
-    li %t0, $0x3
+    movi %t0, $0x3
     out %t0, %r0 ; Read address 0
-    li %t3, $128
+    movi %t3, $128
     out %t0, %t3
 lb_is_ready:
     #byte in %t1, %t0
@@ -66,7 +66,7 @@ L2:
     je ^L3
 
     addi %r1, $1 ; ++r1
-    li %r8, $2
+    movi %r8, $2
     #byte out %r8, %r7 ; port[r8] = r7
     jmp ^L2
 L3:
@@ -112,11 +112,11 @@ int_prologue:
 
     ; Low 10 bits contain exception ID
     mfexci %r11
-    li %r1, $0x3FF ; load AND immediate
+    movi %r1, $0x3FF ; load AND immediate
     and %r12, %r11, %r12 ; AND it for low 10 bits -> r12
 
-    li %r11, $0x3000 ; Load IVT2 base constant
-    li %r13, $4
+    movi %r11, $0x3000 ; Load IVT2 base constant
+    movi %r13, $4
     mul %r12, %r13 ; Scale exception ID by 4
     mflo %r12
     add %r12, %r12, %r11 ; Add scaled to IVT2 base
@@ -164,7 +164,7 @@ int_ret:
     ; Interrupts are re-enabled
 
 int0_body:
-    li %r1, $str_int_recv
+    movi %r1, $str_int_recv
     jal ^fwsvc_print
     ret
 

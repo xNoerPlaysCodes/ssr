@@ -4,7 +4,8 @@
 
 jmp ^_entry_trampoline
 
-code: .str "++++++++++[>+>+++>+++++++>++++++++++<<<<-]>>>+++++++++++++..-.------------.+++++++++++++++.------------------.++++++++.<++.>>+++++++++++++++.------------------.++++++++++++++++++++++++.------.<<.>>-----------.+.<<++++++++++++++."
+; code: .str "++++++++++[>+>+++>+++++++>++++++++++<<<<-]>>>+++++++++++++..-.------------.+++++++++++++++.------------------.++++++++.<++.>>+++++++++++++++.------------------.++++++++++++++++++++++++.------.<<.>>-----------.+.<<++++++++++++++."
+code: .str "++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++.---.+++++++..+++."
 
 _entry_trampoline:
     jmp ^_entry
@@ -26,16 +27,71 @@ L2:
     je ^L3
 
     addi %a0, $1 ; ++a0
-    li %t1, $2
+    movi %t1, $2
     #byte out %t1, %t0 ; port[t1] = t0
     jmp ^L2
 L3:
     ret
 
+print_char:
+    movi %t0, $0x2
+    #byte out %t0, %a0
+    ret
+
+increment_block:
+    addi %s1, $1
+    ret
+
+decrement_block:
+    subi %s1, $1
+    ret
+
 _entry:
     jal ^dram_init
     mov %sp, %vret
+    
+    ; s0 contains code ptr
+    ; s1 contains block ptr
+
+    movi %s0, $code
+    mov %s1, %r0
+    
+loop:
+    ; t0 = *s0
+    #byte ldm %t0, [%s0, $0]
+    cmp %t0, %r0
+    je ^exit
+    addi %s0, $1
+
+    cmpi %t0, $62 ; >
+    jne ^skip
+    jal ^increment_block
+    
+    cmpi %t0, $60 ; <
+    jne ^skip
+    jal ^decrement_block
+
+    cmpi %t0, $46 ; .
+    jne ^skip
+    #byte ldm %a0, [%s1, $0]
+    jal ^print_char
+
+    cmpi %t0, $43 ; +
+    jne ^skip
+    #byte ldm %t0, [%s1, $0]
+    addi %t0, $1
+    #byte stm [%s1], %t0
+
+    cmpi %t0, $45 ; -
+    jne ^skip
+    #byte ldm %t0, [%s1, $0]
+    subi %t0, $1
+    #byte stm [%s1], %t0
+
+skip:
+    jmp ^loop
+
     jmp ^exit
 exit:
-    li %t0, $255
+    movi %t0, $255
     #byte out %t0, %r0

@@ -4,9 +4,9 @@
 
 namespace ssr {
     void i_cpu_modinsbhv(const instruction &ins) noexcept {
-        ins.cpu->mib_old_ib_state = static_cast<bool>(ins.cpu->flags.ib);
+        ins.cpu->mib_old_ib_state = static_cast<bool>(ins.cpu->cr0.ib);
         ins.cpu->mib_this_instr = true;
-        ins.cpu->flags.ib = 0;
+        ins.cpu->cr0.ib = 0;
         ins.cpu->ins_bhv.class_ = ins.ra; // field:ra
         ins.cpu->ins_bhv.bhv = ins.rb; // field:rb
     }
@@ -26,10 +26,12 @@ namespace ssr {
     }
     
     void i_cpu_div(const instruction &ins) noexcept {
+        ins.cpu->request_exception(hw::cpu::exception_id::reserved_instruction);
         // TODO: Implement
     }
     
     void i_cpu_divu(const instruction &ins) noexcept {
+        ins.cpu->request_exception(hw::cpu::exception_id::reserved_instruction);
         // TODO: Implement
     }
 

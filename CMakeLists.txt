@@ -43,6 +43,7 @@ set(EMULATOR_SOURCES
     src/emulator/hardware/cpu.cpp
     src/emulator/hardware/memory_controller.cpp
     src/emulator/hardware/serial_controller.cpp
+    src/emulator/hardware/disk_controller.cpp
     src/emulator/hardware/timer.cpp
     ${INSTRUCTION_SOURCES}
 )
@@ -60,7 +61,7 @@ endif()
 target_include_directories(${PROJECT_NAME}emu PRIVATE
     ${INCLUDE_DIRS}
 )
-target_link_libraries(${PROJECT_NAME}emu PRIVATE spdlog::spdlog fmt::fmt CLI11::CLI11)
+target_link_libraries(${PROJECT_NAME}emu PRIVATE spdlog::spdlog CLI11::CLI11)
 target_compile_options(${PROJECT_NAME}emu PRIVATE
     ${COMPILER_FLAGS}
 )

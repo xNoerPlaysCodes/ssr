@@ -2,6 +2,7 @@
 
 #include "nutils/types.hpp"
 #include "spdlog/spdlog.h"
+#include "ssr/hardware/disk_controller.hpp"
 #include "ssr/hardware/hw.hpp"
 #include "ssr/hardware/instruction/instruction.hpp"
 #include "ssr/hardware/memory_controller.hpp"
@@ -35,36 +36,45 @@ namespace ssr::hw {
         u32 exci = ssr::exci_reset;
         u32 ssp = {};
         u32 spc = {};
-        u32 cr0 = ssr::cr0_reset;
+        struct {
+            u8 ib : 1 = 0;
+            u8 plb : 1 = 0;
+
+            constexpr u32 read() const noexcept {
+                return (ib << 1) | plb;
+            }
+
+            constexpr void write(u32 value) noexcept {
+                ib = (value >> 1) & 1;
+                plb = value & 1;
+            }
+        } cr0;
         u32 hi = {};
         u32 lo = {};
         u32 lr = {};
         u32 ksp = {};
         std::optional<bool> mib_old_ib_state = std::nullopt;
         struct {
-            u8 ib : 1 = 0;
             u8 cgrb : 1 = 0;
             u8 clsb : 1 = 0;
             u8 ceb : 1 = 0;
-            u8 plb : 1 = 0;
 
             constexpr u8 read() const noexcept {
-                return (ib << 7) | (clsb << 3) | (cgrb << 2)
-                    | (ceb << 1) | plb;
+                return (clsb << 3) | (cgrb << 2)
+                    | (ceb << 1);
             }
 
             constexpr void write(u8 value) noexcept {
-                ib = value >> 7;
-                clsb = (value >> 3) & 0b1;
-                cgrb = (value >> 2) & 0b1;
-                ceb = (value >> 1) & 0b1;
-                plb = value & 0b1;
+                clsb = (value >> 3) & 1;
+                cgrb = (value >> 2) & 1;
+                ceb = (value >> 1) & 1;
             }
         } flags;
 
         hw::memory_controller memory_controller;
         hw::serial_controller serial_controller;
         hw::timer timer;
+        hw::disk_controller disk_controller;
 
         std::unordered_map<u32, pmio_read8_f> pmio_read8_map;
         std::unordered_map<u32, pmio_read16_f> pmio_read16_map;

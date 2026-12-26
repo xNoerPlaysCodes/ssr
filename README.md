@@ -3,7 +3,6 @@
 
 > *Tiny programs, tiny CPU.*
 
-
 ## Features
 - Custom Assembler
     - An assembler made in Python with directives, register aliases, pseudo-instructions, and much more.
@@ -11,6 +10,8 @@
     - A reference emulator made in C++, capable of running any SSR program.
 - Truly RISC
     - With just under 70 instructions (69), SSR is a true RISC architecture.
+- Compact Instructions
+    - A 16-bit instruction width, with a 32-bit CPU — now that's the definition of compact.
 
 ## Examples & Comparisons
 ### strlen
@@ -55,4 +56,16 @@ strlen_exit:
     ret
 ```
 
-The x86_64 code assembles down to **18** bytes, while the SSR code assembles down to **18** bytes.
+The x86_64 code assembles down to **18** bytes, and the SSR code also assembles down to **18** bytes.
+
+## Usage
+
+- Clone the repo
+- Compile your first SSR assembly program with ssrasm.py (in src/)
+- Run it by compiling the ssremu with CMake and running it
+- Enjoy!
+
+> **Want to share some cool things you created?**
+Join the [C++ discord](https://discord.gg/cpp) and ping @noerlol
+
+Would be very thankful if you created a C compiler targetting SSR!
