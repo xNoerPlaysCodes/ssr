@@ -515,7 +515,7 @@ class Encoder:
         rd = int(rd)
         imm = int(imm)
         if imm < -128 or imm > 127:
-            error(imm_tok, f"immediate out of range -128 <-> +127: {imm}")
+            error(imm_tok, f"conditional jump target out of range -128 <-> +127: {imm}")
         imm &= 0xFF
         return (0b1000_0000_0000_0000) | (opcode << 12) | (rd << 8) | imm
 
@@ -536,7 +536,7 @@ class Encoder:
         assert opcode < 8 and opcode >= 0
         imm = int(imm)
         if imm > 2047 or imm < -2048:
-            error(imm_tok, f"immediate out of range -2048 <-> +2047: {imm}")
+            error(imm_tok, f"jump target out of range -2048 <-> +2047: {imm}")
         imm &= 0xFFF
         return (0b0000_0000_0000_0000) | (opcode << 12) | imm
 
