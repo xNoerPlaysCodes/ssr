@@ -56,9 +56,9 @@ Reset value for all registers, except the following, is undefined.
 |Bit|Mnemonic|Moniker|Usage|
 |---|--------|-------|-----|
 |7..4|...|...|Reserved|
-|3|CLSB|Comparison Less Bit|computed from cmp|
-|2|CGRB|Comparison Greater Bit|computed from cmp|
-|1|CEB|Comparison Equal Bit|computed from cmp|
+|3|CLSB|Comparison Less Bit|computed from cmp,cmpu,cmpi|
+|2|CGRB|Comparison Greater Bit|computed from cmp,cmpu,cmpi|
+|1|CEB|Comparison Equal Bit|computed from cmp,cmpu,cmpi|
 |0|...|...|Reserved|
 
 ## Exceptions
@@ -181,7 +181,7 @@ Use field rB as index, rA as argument
 |xB|MFLO|Move From LO|
 |xC|MTLO|Move To LO|
 |xD|MTKSP*|Move To Kernel SP|
-|xE|CPUID|CPUID (arg rA, returns in rA)|
+|xE|CPUID|CPU Identification|
 |xF|...|Given below|
 
 ##### rB = 1111
@@ -203,11 +203,11 @@ Use field rD as index, rA & rB as arguments
 |x0|MODINSBHV|Modify NEXT Instruction Behaviour|
 |x1|NOT|Bitwise NOT|
 |x2|NEG|Arithmetic NEGATE|
-|x3|MUL|Multiply (HI, LO) = rB * rA|
-|x4|DIV|Divide (REM=HI, QUT=LO) = rB / rA|
-|x5|DIVU|Divide unsigned (REM=HI, QUT=LO) = rB / rA|
-|x6|CLZ|Count Leading Zeroes of rA, into rB|
-|x7|POPCNT|Population Count of rA, into rB|
+|x3|MUL|Multiply|
+|x4|DIV|Divide Signed|
+|x5|DIVU|Divide Unsigned|
+|x6|CLZ|Count Leading Zeroes|
+|x7|POPCNT|Population Count|
 |x8|SLLV|Shift Left Logical Variable|
 |x9|SRLV|Shift Right Logical Variable|
 |xA|SRAV|Shift Right Arithmetic Variable|
@@ -632,6 +632,55 @@ reg[rA][31::8] = 0
 reg[rA][31::16] = 0
 ```
 
+## CPYI0
+```
+reg[reg][7..0] = imm
+```
+
+## CPYI1
+```
+reg[reg][15..8] = imm
+```
+## CPYI2
+```
+
+reg[reg][23..16] = imm
+```
+
+## CPYI3
+```
+reg[reg][31..24] = imm
+```
+
+## ADDI
+```
+if MIB_AddImmediateType == (Signed or default):
+    reg[reg] += sext32(imm)
+elif MIB_AddImmediateType == Unsigned:
+    reg[reg] += imm
+```
+
+## CMPI
+```
+if MIB_ComparisonType == (Signed or default):
+    FLAGS.CEB = reg[reg] == imm
+    FLAGS.CGRB = signed(reg[reg]) > sext32(imm)
+    FLAGS.CLSB = signed(reg[reg]) < sext32(imm)
+```
+
+## JMP
+```
+TGT = (reg << 8) | imm
+PC += sext32(TGT)
+```
+
+## JAL
+```
+TGT = (reg << 8) | imm
+LR = PC
+PC += sext32(TGT)
+```
+
 # MODINSBHV
 > [!NOTE]
 > rB or rA having a value of 0 is illegal.
@@ -642,7 +691,8 @@ reg[rA][31::16] = 0
 |x1|Access Width|
 |x2|Overflow Type|
 |x3|Comparison Type|
-|x4..xF|Reserved|
+|x4|Add Immediate Type|
+|x5..xF|Reserved|
 
 ## Access Width
 |rB|Usage|
