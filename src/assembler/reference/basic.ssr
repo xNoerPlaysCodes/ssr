@@ -1,28 +1,13 @@
-jmp ^_entry
-
-string: .str "SSRFuck says hi."
-
-strlen:
-    clr %r6
-strlen_loop:
-    #byte ldm %r7, [%r1, $0]
-    cmp %r7, %r0
-    addi %r6, $1
-    addi %r1, $1
-    jne ^strlen_loop
-strlen_exit:
-    subi %vret, $1
-    ret
+.codetype privileged
 
 _entry:
-    cpuid %r0
-    li %a0, $string
-    jal ^strlen
-    jmp ^exit
+    addi %r0, $0
+    add %r1, %r2, %r3
+    add %r0, %r1, %r2
 
 exit:
-    li %r1, $0xFF
+    li %r1, $0xFF ; vPort EMUSIG
     mov %r2, %r0
     addi %r2, $1
-    #byte out %r1, %r2
-    #byte out %r1, %r0
+    #byte out %r1, %r2 ; 1 = Register Dump
+    #byte out %r1, %r0 ; 0 = Exit

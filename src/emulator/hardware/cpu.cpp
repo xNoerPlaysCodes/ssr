@@ -13,7 +13,6 @@ namespace ssr::hw {
         , memory_sz(sz)
     {
         memory_controller.init(sz);
-        disk_controller.init({});
 
         // Memory Controller
         pmio_read32_map[port::dram_access] = [&]() -> u32 {

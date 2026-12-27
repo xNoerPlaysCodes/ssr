@@ -1,5 +1,6 @@
 .padtill $0x1000
 .org $0x1000
+.codetype privileged
 
 IVT:
     .repdiw $0, $2048

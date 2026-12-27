@@ -4,11 +4,13 @@ import argparse
 import sys
 import struct
 from pathlib import Path
-import colorama
+try:
+    import colorama
+except ImportError:
+    print("Could not find required module 'colorama' please install via PIP")
 
 eval_safe_globals = {"__builtins__": {}}
-errors = 0
-file_name = ""
+optimization_level = 0
 
 # Instructions and their respective indices in their index field
 
@@ -19,7 +21,7 @@ INSTRUCTIONS = {
     # R-type: opcode field, args rD, rB, rA
     'add': [2, 2, 2, 2],
     'sub': [3, 2, 2, 2],
-    'ldm': [4, 2, 2, 0],        # ldm %rD, [%rB, $off4]
+    'ldm': [4, 2, 2, 0],        # ldm %rD, [%rB, $off]
     'and': [5, 2, 2, 2],
     'or':  [6, 2, 2, 2],
     'xor': [7, 2, 2, 2],
@@ -67,7 +69,7 @@ INSTRUCTIONS = {
     'nop':  [5],
 
     # EXTRA2 (opcode 001): rD = index, args are rB, rA
-    'modinsbhv': [0, 2, 2],           # operand comes from the #prefix, see note 4
+    'modinsbhv': [0, 0, 0],           # operand comes from the #prefix, see note 4
     'not':    [1, 2, 2],
     'neg':    [2, 2, 2],
     'mul':    [3, 2, 2],
@@ -121,6 +123,40 @@ REGISTER_ALIAS_MAP = {
     '%sp': 15,
 }
 
+PRIVILEGED_INSTRUCTIONS = [
+        "mtcr0",
+        "mfcr0",
+        "mfssp",
+        "mfexci",
+        "mtksp",
+        "ei",
+        "di",
+        "iret",
+        "halt",
+        "mtlr",
+        "mflr",
+        "mtspc",
+        "mfspc",
+        "in",
+        "out"
+]
+
+INSTRUCTIONS_WITH_SIDE_EFFECTS = [
+        "ldm",
+        "stm",
+        "mtcr0",
+        "mthi",
+        "mtlo",
+        "mtksp",
+        "mtflags",
+        "mtlr",
+        "mtspc",
+        "in",
+        "out",
+        "push",
+        "pop"
+]
+
 PSEUDO_INSTRUCTIONS = {
         'mov': [-1, 2, 2],
         'clr': [-1, 2],
@@ -137,8 +173,7 @@ def is_constant_expression(s) -> bool:
     try:
         _ = eval(s, eval_safe_globals)
         return True
-    except Exception as e:
-        # print("DebugEvalExpr:", e)
+    except Exception:
         return False
 
 
@@ -213,7 +248,7 @@ class Token:
         return f"Token({self.type_str()}, {self.line}:{self.start}:{self.len_}:'{self.content()}')"
 
 
-def error(token: Token, what: str):
+def diagnostic(token: Token, what: str, guide: str | None, dtype: str):
     # last_tok_src = tokens[0].src
     # for tok in tokens:
     #     assert tok.src == last_tok_src
@@ -222,13 +257,23 @@ def error(token: Token, what: str):
     src_strip = token.src.strip()
     line_number_padding = ' ' * (7 - len(str(token.line))) + str(token.line) + ' '
     global file_name
-    message = f"""{file_name}:{token.line}:{token.start + 1}: {colorama.Fore.RED}{colorama.Style.BRIGHT}error:{colorama.Style.RESET_ALL} {colorama.Style.BRIGHT}{what}{colorama.Style.RESET_ALL}
+    message = f"""{file_name}:{token.line}:{token.start + 1}: {colorama.Fore.RED}{colorama.Style.BRIGHT}{dtype}{colorama.Style.RESET_ALL} {colorama.Style.BRIGHT}{what}{colorama.Style.RESET_ALL}
 {line_number_padding}|   {src_strip}
         |   {colorama.Fore.GREEN}{' ' * (token.start - (len(token.src) - len(src_strip))) + '^' + '~' * (token.len_ - 1)}{colorama.Style.RESET_ALL}
 """
     print(message, file=sys.stderr)
+    if guide is not None:
+        print(f"{colorama.Fore.CYAN}{colorama.Style.BRIGHT}help:{colorama.Style.RESET_ALL} {colorama.Style.BRIGHT}{guide}{colorama.Style.RESET_ALL}")
+
+
+def error(token: Token, what: str, guide: str = None):
+    diagnostic(token, what, guide, f"{colorama.Fore.RED}{colorama.Style.BRIGHT}error:{colorama.Style.RESET_ALL}")
     print("cannot continue, exiting...", file=sys.stderr)
     exit(1)
+
+
+def warning(token: Token, what: str, guide: str = None):
+    diagnostic(token, what, guide, f"{colorama.Fore.YELLOW}{colorama.Style.BRIGHT}warning:{colorama.Style.RESET_ALL}")
 
 
 class Lexer:
@@ -287,7 +332,11 @@ class Lexer:
                                 case '"':
                                     tok_type = Token.CONSTANT
                                     while True:
-                                        if i >= len(line) or line[i] in ['"']:
+                                        if i >= len(line):
+                                            break
+                                        # if i >= len(line):
+                                        #     error(Token(raw_line, (len(raw_line) - len(raw_line.lstrip())) + tok_start, i - tok_start, line_number, tok_type), "unterminated string literal", "put a \" at the end of a string literal")
+                                        if line[i] == '"':
                                             break
                                         i += 1
                                     i += 1
@@ -307,8 +356,12 @@ class Lexer:
                     continue
                 elif c == ']':
                     continue
+                elif c in [" ", ","]:
+                    continue
                 elif Lexer.is_tok_chr(c):
                     flush_tokens()
+                else:
+                    error(Token(line, cur, 1, line_number, Token.IDENTIFIER), "stray character")
             tokens.append(Token(line, len(line), 1, line_number, Token.EOL))
             line_number += 1
         spacing = " " * 4
@@ -486,7 +539,7 @@ class Parser:
                 directive = Directive(root.content(), [])
                 while not self.peek().is_(Token.EOL):
                     directive.tokens.append(self.peek())
-                    self.consume_if([Token.CONSTANT, Token.UNRESOLVED_CONSTANT, Token.EOL])
+                    self.consume_if([Token.CONSTANT, Token.UNRESOLVED_CONSTANT, Token.EOL, Token.IDENTIFIER])
                 emitted_instructions[active_label].append(directive)
             else:
                 error(root, f"unknown token: {root.type_str()}")
@@ -608,8 +661,8 @@ class Encoder:
                     toks = toks + instr.tokens
                     error(toks[0], "unrecognized mib prefix")
             words = words + Encoder.encode(Instruction([], "modinsbhv", [
-                Instruction.Argument(Instruction.Argument.REGISTER, ra_rb[1]),
-                Instruction.Argument(Instruction.Argument.REGISTER, ra_rb[0]),
+                Instruction.Argument(Instruction.Argument.IMMEDIATE, int(ra_rb[1])),
+                Instruction.Argument(Instruction.Argument.IMMEDIATE, int(ra_rb[0])),
             ]))
 
         mib_access_widths = {
@@ -688,6 +741,17 @@ class Encoder:
                     Instruction.Argument(Instruction.Argument.IMMEDIATE, str(-eval(instr.args[1].value, eval_safe_globals)))
                 ]))
 
+        match opcode:
+            case "modinsbhv":
+                msg = "field value of 0 is illegal for modinsbhv"
+                if int(instr.args[0].value) == 0:
+                    error(instr.tokens[1], msg)
+                if int(instr.args[1].value) == 0:
+                    error(instr.tokens[2], msg)
+            case "div" | "divu":
+                if int(instr.args[1].value) == 0:
+                    warning(instr.tokens[2], "division by zero is undefined")
+
         if opcode in ["ei", "di", "iret", "ret", "halt", "nop"]:
             words.append(Encoder.build_rtype(0, 0x2, 0xF, ins_idx))
         elif opcode in ["sextb", "sexth", "jmpr", "jalr", "int", "mtcr0", "mfcr0", "mfssp",
@@ -721,9 +785,21 @@ class Assembler:
         self.emitted_instructions = emitted_instructions
 
     def assemble(self) -> list[int]:
+        # FIXME: Causes error
+        if "_entry" in self.emitted_instructions and False:
+            self.emitted_instructions["__nolabel__"].append(Instruction(
+                [],
+                "jmp",
+                [
+                    Instruction.Argument(Instruction.Argument.IMM_UNRESOLVED, "_entry")
+                ]
+            ))
         label_offsets = {}
         accum_label_offset = 0
-        origin_pass1 = 0
+        origin_pass1 = 0x1000
+        origin_encountered = False
+        codetype_encountered = False
+        privileged = False
         for label, code in self.emitted_instructions.items():
             label_offsets[label] = accum_label_offset
             for elm in code:
@@ -749,75 +825,92 @@ class Assembler:
                         types_str = types_str[:-2] + "]"
                         if elm.tokens[pos + 1].type_ != type_:
                             error(elm.tokens[pos + 1], f"expected {ordinal(pos+1)} argument to be in {types_str}, got {elm.tokens[pos + 1].type_str()}")
-                    if elm.directive == ".diw":
-                        expect_args(1)
-                        expect_arg(0, [Token.CONSTANT, Token.UNRESOLVED_CONSTANT])
+                    match elm.directive:
+                        case ".diw":
+                            expect_args(1)
+                            expect_arg(0, [Token.CONSTANT, Token.UNRESOLVED_CONSTANT])
 
-                        accum_label_offset += 1
-                    elif elm.directive == ".repdiw":
-                        expect_args(2)
-                        expect_arg(0, [Token.CONSTANT, Token.UNRESOLVED_CONSTANT])
-                        expect_arg(1, [Token.CONSTANT])
+                            accum_label_offset += 1
+                        case ".repdiw":
+                            expect_args(2)
+                            expect_arg(0, [Token.CONSTANT, Token.UNRESOLVED_CONSTANT])
+                            expect_arg(1, [Token.CONSTANT])
 
-                        s = elm.tokens[2].content().strip('$')
-                        if not is_constant_expression(s):
-                            error(elm.tokens[2], f"expected constant expression, got '{s}'")
+                            s = elm.tokens[2].content().strip('$')
+                            if not is_constant_expression(s):
+                                error(elm.tokens[2], f"expected constant expression, got '{s}'")
 
-                        times = eval(s, eval_safe_globals)
+                            times = eval(s, eval_safe_globals)
 
-                        if times <= 0:
-                            error(elm.tokens[2], f"expected positive, non-zero integer, got {times}")
+                            if times <= 0:
+                                error(elm.tokens[2], f"expected positive, non-zero integer, got {times}")
 
-                        accum_label_offset += times
-                    elif elm.directive == ".align":
-                        expect_args(1)
-                        expect_arg(0, [Token.CONSTANT])
-                        s = elm.tokens[1 + 0].content().strip('$')
-                        if not is_constant_expression(s):
-                            error(elm.tokens[1], f"expected constant expression, gpt '{s}'")
+                            accum_label_offset += times
+                        case ".align":
+                            expect_args(1)
+                            expect_arg(0, [Token.CONSTANT])
+                            s = elm.tokens[1 + 0].content().strip('$')
+                            if not is_constant_expression(s):
+                                error(elm.tokens[1], f"expected constant expression, gpt '{s}'")
 
-                        alignee = eval(s, eval_safe_globals)
+                            alignee = eval(s, eval_safe_globals)
 
-                        if alignee == 0:
-                            error(elm.tokens[1], "align value of 0; consider removing this statement")
+                            if alignee == 0:
+                                error(elm.tokens[1], "align value of 0; consider removing this statement")
 
-                        if alignee < 0:
-                            error(elm.tokens[1], f"expected positive, non-zero integer, got {alignee}")
+                            if alignee < 0:
+                                error(elm.tokens[1], f"expected positive, non-zero integer, got {alignee}")
 
-                        if accum_label_offset % alignee == 0:
-                            continue
+                            if accum_label_offset % alignee == 0:
+                                continue
 
-                        accum_label_offset += alignee - (accum_label_offset % alignee)
-                    elif elm.directive == ".org":
-                        expect_args(1)
-                        expect_arg(0, [Token.CONSTANT])
-                        new_org = eval(elm.tokens[1].content().strip('$'), eval_safe_globals)
-                        if new_org < origin_pass1:
-                            error(elm.tokens[1], "new origin moves backwards")
-                        origin_pass1 = new_org
-                    elif elm.directive == ".padtill":
-                        expect_args(1)
-                        expect_arg(0, [Token.CONSTANT])
+                            accum_label_offset += alignee - (accum_label_offset % alignee)
+                        case ".org":
+                            expect_args(1)
+                            expect_arg(0, [Token.CONSTANT])
+                            org = eval(elm.tokens[1].content().strip('$'), eval_safe_globals)
+                            if origin_encountered:
+                                error(elm.tokens[0], ".org more than once")
+                            origin_pass1 = org
+                            origin_encountered = True
+                        case ".padtill":
+                            expect_args(1)
+                            expect_arg(0, [Token.CONSTANT])
 
-                        target = eval(elm.tokens[1].content().strip('$'), eval_safe_globals)
-                        if target < accum_label_offset:
-                            error(elm.tokens[1], "target pad address has been reached already")
+                            target = eval(elm.tokens[1].content().strip('$'), eval_safe_globals)
+                            if target < accum_label_offset:
+                                error(elm.tokens[1], "target pad address has been reached already")
 
-                        accum_label_offset += target - accum_label_offset
-                    elif elm.directive == ".str":
-                        expect_args(1)
-                        expect_arg(0, [Token.CONSTANT])
+                            accum_label_offset += target - accum_label_offset
+                        case ".str":
+                            expect_args(1)
+                            expect_arg(0, [Token.CONSTANT])
 
-                        str_bytes = []
-                        for c in eval(elm.tokens[1].content(), eval_safe_globals):
-                            str_bytes.append(ord(c))
-                        str_bytes.append(0)
-                        if len(str_bytes) % 2 != 0:
+                            str_bytes = []
+                            for c in eval(elm.tokens[1].content(), eval_safe_globals):
+                                str_bytes.append(ord(c))
                             str_bytes.append(0)
-                        accum_label_offset += len(str_bytes) // 2
-                    else:
-                        error(elm.tokens[0], "unrecognized directive")
+                            if len(str_bytes) % 2 != 0:
+                                str_bytes.append(0)
+                            accum_label_offset += len(str_bytes) // 2
+                        case ".codetype":
+                            expect_args(1)
+                            expect_arg(0, [Token.IDENTIFIER])
+
+                            if codetype_encountered:
+                                error(elm.tokens[0], "code type redeclared")
+                            if elm.tokens[1].content() in ["kernel", "privileged"]:
+                                privileged = True
+                            elif elm.tokens[1].content() in ["usermode", "unprivileged"]:
+                                privileged = False
+                            else:
+                                error(elm.tokens[1], f"expected either 'kernel' or 'privileged' or 'usermode' or 'unprivileged' got '{elm.tokens[1].content()}'")
+                            codetype_encountered = True
+                        case _:
+                            error(elm.tokens[0], "unrecognized directive")
                     continue
+                if elm.opcode in PRIVILEGED_INSTRUCTIONS and not privileged:
+                    error(elm.tokens[0], "usage of privileged instructions is not allowed in usermode", "switch to privileged code with .codetype kernel")
                 accum_label_offset += 1
                 # MIB "prefix" is a separate instruction
                 if elm.mib_prefix is not None:
@@ -826,6 +919,8 @@ class Assembler:
                     accum_label_offset += 1 + 3
                 if elm.opcode in ["push", "pop"]:
                     accum_label_offset += 1
+                if elm.opcode == "modinsbhv":
+                    warning(elm.tokens[0], "manual use of modinsbhv", "use #tags instead")
 
         assembled = []
         cur_offset = 0
@@ -919,7 +1014,57 @@ class Assembler:
 
         return assembled
 
-# WARNING: Vibecoded disassembler
+
+class Optimizer:
+    class Statistics:
+        def __init__(self):
+            self.removed_instructions = 0
+
+        def __repr__(self):
+            return f"OptimizerStatistics(Removed={self.removed_instructions})"
+
+    def __init__(self, emitted_instructions):
+        self.emitted_instructions = emitted_instructions
+
+    def optimize(self):
+        stats = Optimizer.Statistics()
+        for label, code in self.emitted_instructions.items():
+            deletion_indices = []
+            idx = 0
+            while idx < len(code):
+                instr = code[idx]
+                i = idx
+                idx += 1
+                if not isinstance(instr, Instruction):
+                    continue
+                if instr.opcode in INSTRUCTIONS_WITH_SIDE_EFFECTS:
+                    continue
+
+                if len(instr.args) >= 1:
+                    if instr.args[0].type_ == Instruction.Argument.REGISTER and instr.args[0].value == 0:
+                        deletion_indices.append(i)
+                        continue
+                if len(instr.args) >= 2:
+                    if instr.opcode in ["addi", "subi"] and instr.args[1].type_ == Instruction.Argument.IMMEDIATE and is_constant_expression(instr.args[1].value) and eval(instr.args[1].value, eval_safe_globals) == 0:
+                        deletion_indices.append(i)
+
+                if i + 1 < len(code):
+                    next_instr = code[i + 1]
+                    if not (instr.opcode == "push" and next_instr.opcode == "pop"):
+                        continue
+                    if len(instr.args) >= 1:
+                        if instr.args[0].type_ == Instruction.Argument.REGISTER and instr.args[0].value == next_instr.args[0].value:
+                            deletion_indices.append(i)
+                            deletion_indices.append(i + 1)
+                            idx += 1  # Skip next as well obviously
+            stats.removed_instructions += len(deletion_indices)
+            for i in sorted(deletion_indices, reverse=True):
+                del self.emitted_instructions[label][i]
+        return self.emitted_instructions, stats
+
+# WARNING: AI Code Start
+
+
 class Disassembler:
     EXTRA_RR     = {0: 'cmp', 1: 'cmpu', 9: 'in', 10: 'out', 11: 'xchg', 12: 'stm'}
     EXTRA_JCC    = {3: 'je', 4: 'jne', 5: 'jgr', 6: 'jls', 7: 'jge', 8: 'jle'}
@@ -1009,15 +1154,18 @@ class Disassembler:
             lines.append(f"; warning: {len(data) % 2} trailing byte(s) ignored")
         return lines
 
+# WARNING: AI Code End
+
 
 def main() -> int:
     colorama.init()
-    ap = argparse.ArgumentParser(description="ssr-tools")
+    ap = argparse.ArgumentParser(description="Assembler and Disassembler for the SSR architecture")
     ap.add_argument('input', nargs='?', help="Input file")
     ap.add_argument('-o', '--output', help="output file", default="a.out")
     ap.add_argument('-p', '--print-debug', help="print debug info", action="store_true")
     ap.add_argument('-q', '--quiet', help="skip printing information about binary", action="store_true")
     ap.add_argument('-d', '--disassemble', help='Diassembles input file', action="store_true")
+    ap.add_argument('-O', '--optimization', help="Optimization Level", default="0")
     args = ap.parse_args()
 
     if not args.input:
@@ -1040,6 +1188,21 @@ def main() -> int:
         print("\n".join(Disassembler.disassemble(p.read_bytes())))
         return 0
 
+    if args.optimization:
+        msg = "error: invalid integer value for --optimization / -O (minimum 0, maximum 1)"
+        try:
+            optimization_level = int(args.optimization)
+            if optimization_level < 0 or optimization_level > 1:
+                print(msg)
+                return -1
+        except ValueError:
+            print(msg)
+            return -1
+
+        if optimization_level > 0:
+            print(f"{colorama.Fore.YELLOW}{colorama.Style.BRIGHT}WARNING: {colorama.Style.RESET_ALL}", end="")
+            print("Optimizations are an UNSTABLE feature, code may assemble incorrectly")
+
     code: str
     with open(args.input, "r") as f:
         code = f.read().strip()
@@ -1050,6 +1213,10 @@ def main() -> int:
     tokens = Lexer.lex(code, args.print_debug)
     parser = Parser(tokens, args.print_debug)
     instructions = parser.parse()
+    if optimization_level > 0:
+        optimizer = Optimizer(instructions)
+        instructions, stats = optimizer.optimize()
+        print(stats)
     assembler = Assembler(instructions)
 
     assembled = assembler.assemble()
