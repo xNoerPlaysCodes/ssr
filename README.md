@@ -4,8 +4,9 @@
 > *Tiny programs, tiny CPU.*
 
 ## Features
-- Custom Assembler
-    - An assembler made in Python with directives, register aliases, pseudo-instructions, and much more.
+- Custom Tools
+    - An assembler made in Python with directives, register aliases, pseudo-instructions, and basic optimizations.
+    - A disassembler also made in Python capable of disassembling any binary resembling the Netwide Disassembler.
 - Emulator
     - A reference emulator made in C++, capable of running any SSR program.
 - Truly RISC

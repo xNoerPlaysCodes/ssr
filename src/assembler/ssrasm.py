@@ -154,7 +154,7 @@ INSTRUCTIONS_WITH_SIDE_EFFECTS = [
         "in",
         "out",
         "push",
-        "pop"
+        "pop",
 ]
 
 PSEUDO_INSTRUCTIONS = {
@@ -739,6 +739,11 @@ class Encoder:
                 return Encoder.encode(Instruction(instr.tokens, "addi", [
                     instr.args[0],
                     Instruction.Argument(Instruction.Argument.IMMEDIATE, str(-eval(instr.args[1].value, eval_safe_globals)))
+                ]))
+            case "nop0000":
+                return Encoder.encode(Instruction(instr.tokens + [0, 0], "cpyi0", [
+                    Instruction.Argument(Instruction.Argument.REGISTER, 0),
+                    Instruction.Argument(Instruction.Argument.IMMEDIATE, 0)
                 ]))
 
         match opcode:
