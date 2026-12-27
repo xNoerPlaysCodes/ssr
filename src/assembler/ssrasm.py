@@ -839,7 +839,7 @@ class Assembler:
                             unresolved_type = arg.value[0]
                             stripped = arg.value.strip("$^")
                             if unresolved_type == '$':
-                                variables = eval_safe_globals
+                                variables = dict(eval_safe_globals)
                                 for a, b in label_offsets.items():
                                     variables[a] = origin + (b * 2)
                                 try:

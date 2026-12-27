@@ -281,8 +281,8 @@ FLAGS.CLSB = signed(reg[rB]) < signed(reg[rA])
 ## CMPU
 ```
 FLAGS.CEB = reg[rB] == reg[rA]
-FLAGS.CGRB = signed(reg[rB]) > signed(reg[rA])
-FLAGS.CLSB = signed(reg[rB]) < signed(reg[rA])
+FLAGS.CGRB = reg[rB] > reg[rA]
+FLAGS.CLSB = reg[rB] < reg[rA]
 ```
 
 ## JE
