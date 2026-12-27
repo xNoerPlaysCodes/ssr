@@ -11,6 +11,16 @@ _entry:
     push %r6
     pop %r6
 
+    ; These two get merged into
+    ; mov %r7, %r6
+    push %r6
+    pop %r7
+
+    ; All NOPs get removed
+    nop
+    nop
+    nop0000
+
 exit:
     li %r1, $0xFF ; vPort EMUSIG
     mov %r2, %r0

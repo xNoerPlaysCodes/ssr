@@ -153,8 +153,8 @@ INSTRUCTIONS_WITH_SIDE_EFFECTS = [
         "mtspc",
         "in",
         "out",
-        "push",
-        "pop",
+        "jmpr",
+        "jalr"
 ]
 
 PSEUDO_INSTRUCTIONS = {
@@ -1024,9 +1024,10 @@ class Optimizer:
     class Statistics:
         def __init__(self):
             self.removed_instructions = 0
+            self.replaced_instructions = 0
 
         def __repr__(self):
-            return f"OptimizerStatistics(Removed={self.removed_instructions})"
+            return f"OptimizerStatistics(Removed={self.removed_instructions}, Replaced={self.replaced_instructions})"
 
     def __init__(self, emitted_instructions):
         self.emitted_instructions = emitted_instructions
@@ -1035,6 +1036,7 @@ class Optimizer:
         stats = Optimizer.Statistics()
         for label, code in self.emitted_instructions.items():
             deletion_indices = []
+            replace_indices = {}
             idx = 0
             while idx < len(code):
                 instr = code[idx]
@@ -1043,6 +1045,10 @@ class Optimizer:
                 if not isinstance(instr, Instruction):
                     continue
                 if instr.opcode in INSTRUCTIONS_WITH_SIDE_EFFECTS:
+                    continue
+
+                if instr.opcode in ["nop", "nop0000"]:
+                    deletion_indices.append(i)
                     continue
 
                 if len(instr.args) >= 1:
@@ -1055,14 +1061,38 @@ class Optimizer:
 
                 if i + 1 < len(code):
                     next_instr = code[i + 1]
+                    if not isinstance(next_instr, Instruction):
+                        continue
                     if not (instr.opcode == "push" and next_instr.opcode == "pop"):
                         continue
+                    if instr.mib_prefix != next_instr.mib_prefix:
+                        continue
                     if len(instr.args) >= 1:
-                        if instr.args[0].type_ == Instruction.Argument.REGISTER and instr.args[0].value == next_instr.args[0].value:
+                        if not instr.args[0].type_ == Instruction.Argument.REGISTER:
+                            continue
+                        r1 = int(instr.args[0].value)
+                        r2 = int(next_instr.args[0].value)
+                        if r1 == r2:
                             deletion_indices.append(i)
                             deletion_indices.append(i + 1)
                             idx += 1  # Skip next as well obviously
+                        else:
+                            replace_indices[i] = Instruction([], "mov", [
+                                Instruction.Argument(Instruction.Argument.REGISTER, r2),
+                                Instruction.Argument(Instruction.Argument.REGISTER, r1)
+                            ])
+                            replace_indices[i + 1] = -1
+                            idx += 1
             stats.removed_instructions += len(deletion_indices)
+            stats.replaced_instructions += len(replace_indices)
+            for idx, replace_with in replace_indices.items():
+                self.emitted_instructions[label][idx] = replace_with
+            for i in sorted(deletion_indices, reverse=True):
+                del self.emitted_instructions[label][i]
+            deletion_indices = []
+            for i, item in enumerate(self.emitted_instructions[label]):
+                if item == -1:
+                    deletion_indices.append(i)
             for i in sorted(deletion_indices, reverse=True):
                 del self.emitted_instructions[label][i]
         return self.emitted_instructions, stats
@@ -1206,7 +1236,7 @@ def main() -> int:
 
         if optimization_level > 0:
             print(f"{colorama.Fore.YELLOW}{colorama.Style.BRIGHT}WARNING: {colorama.Style.RESET_ALL}", end="")
-            print("Optimizations are an UNSTABLE feature, code may assemble incorrectly")
+            print("Optimizations are an EXPERIMENTAL feature, code may assemble incorrectly")
 
     code: str
     with open(args.input, "r") as f:
@@ -1221,7 +1251,16 @@ def main() -> int:
     if optimization_level > 0:
         optimizer = Optimizer(instructions)
         instructions, stats = optimizer.optimize()
-        print(stats)
+        if args.print_debug:
+            print(stats)
+            spacing = " " * 4
+            print("Optimized Output: {")
+            for k, v in instructions.items():
+                v_str = ""
+                for item in v:
+                    v_str += f"{spacing*2}{item}\n"
+                print(f"{spacing*1}{k}: [\n{v_str}{spacing*1}],")
+            print("}")
     assembler = Assembler(instructions)
 
     assembled = assembler.assemble()
