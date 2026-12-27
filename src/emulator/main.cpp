@@ -24,7 +24,7 @@ std::vector<u8> read_file_bin(const std::string &program_path) {
     return data;
 }
 
-int main(i32 argc, char *argv[]) {
+i32 main(i32 argc, char *argv[]) {
     spdlog::set_level(spdlog::level::trace);
     spdlog::set_pattern("[%H:%M:%S] [%^%l%$] %v");
     std::filesystem::path program_path;

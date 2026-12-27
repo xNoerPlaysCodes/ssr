@@ -1,25 +1,7 @@
 .codetype privileged
 
 _entry:
-    addi %r0, $5 ; Optimized away
-    addi %r1, $0 ; Optimized away
-    subi %r1, $0 ; Optimized away
-    add %r0, %r1, %r2 ; Optimized away
-
-    ; These two collectively when together packed
-    ; Both get optimized away
-    push %r6
-    pop %r6
-
-    ; These two get merged into
-    ; mov %r7, %r6
-    push %r6
-    pop %r7
-
-    ; All NOPs get removed
-    nop
-    nop
-    nop0000
+    pop %r0
 
 exit:
     li %r1, $0xFF ; vPort EMUSIG

@@ -12,6 +12,13 @@ except ImportError:
 eval_safe_globals = {"__builtins__": {}}
 optimization_level = 0
 
+mib_access_widths = {
+    None: 4,
+    "word": 4,
+    "hword": 2,
+    "byte": 1,
+}
+
 # Instructions and their respective indices in their index field
 
 # Immediate = 0
@@ -141,7 +148,7 @@ PRIVILEGED_INSTRUCTIONS = [
         "out"
 ]
 
-INSTRUCTIONS_WITH_SIDE_EFFECTS = [
+UNOPTIMIZABLE_INSTRUCTIONS = [
         "ldm",
         "stm",
         "mtcr0",
@@ -665,13 +672,6 @@ class Encoder:
                 Instruction.Argument(Instruction.Argument.IMMEDIATE, int(ra_rb[0])),
             ]))
 
-        mib_access_widths = {
-            None: 4,
-            "word": 4,
-            "hword": 2,
-            "byte": 1,
-        }
-
         match opcode:
             case "mov":
                 return Encoder.encode(Instruction([], "or", [instr.args[0], instr.args[1], instr.args[1]]))
@@ -949,7 +949,7 @@ class Assembler:
                                 except NameError:
                                     error(instr.tokens[j + 1], "symbol(s) not found")
                             elif unresolved_type == '^':
-                                variables = eval_safe_globals
+                                variables = dict(eval_safe_globals)
                                 for a, b in label_offsets.items():
                                     variables[a] = b - cur_offset - 1
                                 try:
@@ -957,6 +957,7 @@ class Assembler:
                                     instr.args[j].value = res
                                     instr.args[j].type_ = Instruction.Argument.IMMEDIATE
                                 except NameError:
+                                    print(variables)
                                     error(instr.tokens[j + 1], "symbol(s) not found")
                     iwds = Encoder.encode(instr)
                     for iwd in iwds:
@@ -1034,68 +1035,114 @@ class Optimizer:
 
     def optimize(self):
         stats = Optimizer.Statistics()
+        output = {}
         for label, code in self.emitted_instructions.items():
-            deletion_indices = []
-            replace_indices = {}
             idx = 0
+            output[label] = []
             while idx < len(code):
                 instr = code[idx]
                 i = idx
                 idx += 1
                 if not isinstance(instr, Instruction):
+                    output[label].append(instr)
                     continue
-                if instr.opcode in INSTRUCTIONS_WITH_SIDE_EFFECTS:
-                    continue
-
-                if instr.opcode in ["nop", "nop0000"]:
-                    deletion_indices.append(i)
+                if instr.opcode in UNOPTIMIZABLE_INSTRUCTIONS:
+                    output[label].append(instr)
                     continue
 
-                if len(instr.args) >= 1:
-                    if instr.args[0].type_ == Instruction.Argument.REGISTER and instr.args[0].value == 0:
-                        deletion_indices.append(i)
+                # NOP Remover
+                if optimization_level >= 2:
+                    if instr.opcode in ["nop", "nop0000"]:
                         continue
+
                 if len(instr.args) >= 2:
                     if instr.opcode in ["addi", "subi"] and instr.args[1].type_ == Instruction.Argument.IMMEDIATE and is_constant_expression(instr.args[1].value) and eval(instr.args[1].value, eval_safe_globals) == 0:
-                        deletion_indices.append(i)
+                        continue
+                    elif instr.opcode in ["li"]:
+                        try:
+                            if int(instr.args[1].value) == 0:
+                                stats.replaced_instructions += 1
+                                output.append(Instruction([], "clr", [
+                                    Instruction.Argument(Instruction.Argument.REGISTER, instr.args[0].value)
+                                ]))
+                        except ValueError:
+                            output[label].append(instr)
+                            continue
+
+                if instr.opcode == "pop":
+                    if len(instr.args) < 1:
+                        output[label].append(instr)
+                        continue
+                    if instr.args[0].type_ == Instruction.Argument.REGISTER and int(instr.args[0].value) == 0:
+                        output[label].append(Instruction([0, 0, 0], "addi", [
+                            Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
+                            Instruction.Argument(Instruction.Argument.IMMEDIATE, mib_access_widths[instr.mib_prefix])
+                        ]))
+                        stats.replaced_instructions += 1
+                        continue
+                    j = i
+                    while j < len(code) and (j - i) <= 15:
+                        if not isinstance(code[j], Instruction):
+                            break
+                        if code[j].opcode != "pop" or code[j].mib_prefix != instr.mib_prefix:
+                            break
+                        if len(instr.args) < 1:
+                            break
+                        stats.replaced_instructions += 1
+                        output[label].append(Instruction([], "ldm", [
+                            code[j].args[0],
+                            Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
+                            Instruction.Argument(Instruction.Argument.IMMEDIATE, j - i)
+                        ], instr.mib_prefix))
+                        j += 1
+                    output[label].append(Instruction([0, 0, 0], "addi", [
+                        Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
+                        Instruction.Argument(Instruction.Argument.IMMEDIATE, (j - i) * mib_access_widths[instr.mib_prefix])
+                    ]))
+                    idx = j
+                    continue
 
                 if i + 1 < len(code):
                     next_instr = code[i + 1]
                     if not isinstance(next_instr, Instruction):
+                        output[label].append(instr)
                         continue
                     if not (instr.opcode == "push" and next_instr.opcode == "pop"):
+                        output[label].append(instr)
                         continue
                     if instr.mib_prefix != next_instr.mib_prefix:
+                        output[label].append(instr)
                         continue
                     if len(instr.args) >= 1:
                         if not instr.args[0].type_ == Instruction.Argument.REGISTER:
+                            output[label].append(instr)
                             continue
                         r1 = int(instr.args[0].value)
                         r2 = int(next_instr.args[0].value)
                         if r1 == r2:
-                            deletion_indices.append(i)
-                            deletion_indices.append(i + 1)
+                            continue
                             idx += 1  # Skip next as well obviously
                         else:
-                            replace_indices[i] = Instruction([], "mov", [
+                            stats.removed_instructions += 1
+                            stats.replaced_instructions += 1
+                            output[label].append(Instruction([], "mov", [
                                 Instruction.Argument(Instruction.Argument.REGISTER, r2),
                                 Instruction.Argument(Instruction.Argument.REGISTER, r1)
-                            ])
-                            replace_indices[i + 1] = -1
+                            ]))
                             idx += 1
-            stats.removed_instructions += len(deletion_indices)
-            stats.replaced_instructions += len(replace_indices)
-            for idx, replace_with in replace_indices.items():
-                self.emitted_instructions[label][idx] = replace_with
-            for i in sorted(deletion_indices, reverse=True):
-                del self.emitted_instructions[label][i]
-            deletion_indices = []
-            for i, item in enumerate(self.emitted_instructions[label]):
-                if item == -1:
-                    deletion_indices.append(i)
-            for i in sorted(deletion_indices, reverse=True):
-                del self.emitted_instructions[label][i]
-        return self.emitted_instructions, stats
+                            continue
+                output[label].append(instr)
+            # for idx, replace_with in replace_indices.items():
+            #     self.emitted_instructions[label][idx] = replace_with
+            # for i in sorted(deletion_indices, reverse=True):
+            #     del self.emitted_instructions[label][i]
+            # deletion_indices = []
+            # for i, item in enumerate(self.emitted_instructions[label]):
+            #     if item == -1:
+            #         deletion_indices.append(i)
+            # for i in sorted(deletion_indices, reverse=True):
+            #     del self.emitted_instructions[label][i]
+        return output, stats
 
 # WARNING: AI Code Start
 
@@ -1172,6 +1219,8 @@ class Disassembler:
         r = (w >> 8) & 0xF
         imm = w & 0xFF
         if op <= 3:
+            if op == 0 and r == 0 and imm == 0:
+                return "nop0000"
             return f"cpyi{op} {Disassembler.reg(r)}, ${imm}"
         if op == 4:
             return f"addi {Disassembler.reg(r)}, ${Disassembler.sext(imm, 8)}"
@@ -1224,10 +1273,11 @@ def main() -> int:
         return 0
 
     if args.optimization:
-        msg = "error: invalid integer value for --optimization / -O (minimum 0, maximum 1)"
+        msg = "error: invalid integer value for --optimization / -O (minimum 0, maximum 2)"
         try:
+            global optimization_level
             optimization_level = int(args.optimization)
-            if optimization_level < 0 or optimization_level > 1:
+            if optimization_level < 0 or optimization_level > 2:
                 print(msg)
                 return -1
         except ValueError:
@@ -1252,7 +1302,6 @@ def main() -> int:
         optimizer = Optimizer(instructions)
         instructions, stats = optimizer.optimize()
         if args.print_debug:
-            print(stats)
             spacing = " " * 4
             print("Optimized Output: {")
             for k, v in instructions.items():
@@ -1261,6 +1310,7 @@ def main() -> int:
                     v_str += f"{spacing*2}{item}\n"
                 print(f"{spacing*1}{k}: [\n{v_str}{spacing*1}],")
             print("}")
+            print(stats)
     assembler = Assembler(instructions)
 
     assembled = assembler.assemble()

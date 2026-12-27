@@ -144,20 +144,20 @@ int_ret:
     addi %sp, $16
 
     ; Restore registers
-    ldm %r14, [%sp, $0]
-    ldm %r13, [%sp, $1]
-    ldm %r12, [%sp, $2]
-    ldm %r11, [%sp, $3]
-    ldm %r10, [%sp, $4]
-    ldm %r9, [%sp, $5]
-    ldm %r8, [%sp, $6]
-    ldm %r7, [%sp, $7]
-    ldm %r6, [%sp, $8]
-    ldm %r5, [%sp, $9]
-    ldm %r4, [%sp, $10]
-    ldm %r3, [%sp, $11]
-    ldm %r2, [%sp, $12]
-    ldm %r1, [%sp, $13]
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %r11
+    pop %r10
+    pop %r9
+    pop %r8
+    pop %r7
+    pop %r6
+    pop %r5
+    pop %r4
+    pop %r3
+    pop %r2
+    pop %r1
     iret
     ; Hardware:
     ; SSP -> SP
@@ -171,6 +171,6 @@ int0_body:
 
 .padtill $0x3000
 IVT2:
-    .diw $int0_body & 0xFFFF
-    .diw $int0_body >> 16
-    .repdiw $0x0, $2048-2
+;    .diw $int0_body & 0xFFFF
+;    .diw $int0_body >> 16
+;    .repdiw $0x0, $2048-2
