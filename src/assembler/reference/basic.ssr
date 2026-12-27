@@ -15,6 +15,7 @@ strlen_exit:
     ret
 
 _entry:
+    cpuid %r0
     li %a0, $string
     jal ^strlen
     jmp ^exit

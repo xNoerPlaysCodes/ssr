@@ -31,3 +31,4 @@ ignore_dir/*
 cmake-build*
 
 vibe*
+*.out

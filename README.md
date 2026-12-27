@@ -21,8 +21,10 @@ x86_64 (NASM syntax):
 ```
 [bits 64]
 
+; Example uses the System-V Calling Convention
 ; return value = rax
 ; argument 0 = rdi
+; Code courtesy of @null_stack on discord.
 strlen:
     push -1
     pop rcx
@@ -40,6 +42,7 @@ strlen:
 
 SSR:
 ```
+; Example uses the SSR calling convention
 ; a0 = r1 = argument 0
 ; vret = r6 = value returned
 ; t0 = r7 = temporary 0
@@ -52,7 +55,7 @@ strlen_loop:
     addi %a0, $1
     jne ^strlen_loop
 strlen_exit:
-    subi %vret, $1
+    subi %vret, $1 ; Fix the off-by-one
     ret
 ```
 

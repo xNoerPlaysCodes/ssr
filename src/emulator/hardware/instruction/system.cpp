@@ -21,19 +21,11 @@ namespace ssr {
     }
 
     void i_cpu_mtflags(const instruction &ins) noexcept {
-        if (!ins.cpu->ensure_privileged()) {
-            return;
-        }
-
         u8 value = ins.cpu->r_read(ins.ra);
         ins.cpu->flags.write(value);
     }
     
     void i_cpu_mfflags(const instruction &ins) noexcept {
-        if (!ins.cpu->ensure_privileged()) {
-            return;
-        }
-
         ins.cpu->r_write(ins.ra, ins.cpu->flags.read());
     }
 

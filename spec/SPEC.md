@@ -21,22 +21,17 @@ Reset value for all registers, except the following, is undefined.
 
 |Moniker|Conventional/HW Usage|
 |-------|--------------|
-|R0|(HW) Always read as 0, writes are ignored|
-|R1..R6|First 6 integer arguments to functions|
-|R5|Integer return value (HI 32 if RET 64)|
-|R6|Integer return value (LO 32)|
-|R7..R10|Unsaved registers (scratch for callee)|
-|R11..R14|Saved registers (saved by callee)|
-|R15|Stack Pointer|
+|R0|Always read as 0, writes are ignored|
+|R1..R15|GPRs|
 
 |Moniker|Width|Usage|
 |-------|-----|-----|
-|PC|32 bits|PC|
+|PC|32 bits|Program Counter|
 |SSP|32 bits|Saved Stack Pointer|
 |SPC|32 bits|Saved PC|
 |CR0|32 bits|Configuration Register|
-|HI|32 bits|HI|
-|LO|32 bits|LO|
+|HI|32 bits|HIGH part of mul / remainder of division|
+|LO|32 bits|LOW part of mul / quotient of division|
 |EXCI|32 bits|Exception Info|
 |LR|32 bits|Link Register|
 |KSP|32 bits|Kernel Stack Pointer|
@@ -223,8 +218,8 @@ Use field rD as index, rA & rB as arguments
 Use field rB as index, rA as argument
 |Opcode|Moniker|Usage|
 |------|-------|-----|
-|x0|MTFLAGS*|Move To FLAGS|
-|x1|MFFLAGS*|Move From FLAGS|
+|x0|MTFLAGS|Move To FLAGS|
+|x1|MFFLAGS|Move From FLAGS|
 |x2|MTLR*|Move To LR|
 |x3|MFLR*|Move From LR|
 |x4|MTSPC*|Move To SPC|
@@ -244,6 +239,398 @@ Use field rB as index, rA as argument
 |101|CMPI|Compare with Immediate|
 |110|JMP|JMP offset|
 |111|JAL|JMP and Link offset|
+
+# Instruction Reference
+## ADD
+```
+reg[rD] = reg[rB] + reg[rA]
+```
+
+## SUB
+```
+reg[rD] = reg[rB] - reg[rA]
+```
+
+## LDM
+```
+reg[rD] = mem[EA]
+```
+
+## AND
+```
+reg[rD] = reg[rB] & reg[rA]
+```
+
+## OR
+```
+reg[rD] = reg[rB] | reg[rA]
+```
+
+## XOR
+```
+reg[rD] = reg[rB] ^ reg[rA]
+```
+
+## CMP
+```
+FLAGS.CEB = reg[rB] == reg[rA]
+FLAGS.CGRB = signed(reg[rB]) > signed(reg[rA])
+FLAGS.CLSB = signed(reg[rB]) < signed(reg[rA])
+```
+
+## CMPU
+```
+FLAGS.CEB = reg[rB] == reg[rA]
+FLAGS.CGRB = signed(reg[rB]) > signed(reg[rA])
+FLAGS.CLSB = signed(reg[rB]) < signed(reg[rA])
+```
+
+## JE
+```
+if FLAGS.CEB:
+    TGT = (rB << 4) | (rA)
+    PC += signed(TGT)
+```
+
+## JNE
+```
+if not FLAGS.CEB:
+    TGT = (rB << 4) | (rA)
+    PC += signed(TGT)
+```
+
+## JGR
+```
+if FLAGS.CGRB:
+    TGT = (rB << 4) | (rA)
+    PC += signed(TGT)
+```
+
+## JLS
+```
+if FLAGS.CLSB:
+    TGT = (rB << 4) | (rA)
+    PC += signed(TGT)
+```
+
+## JGE
+```
+if FLAGS.CEB and FLAGS.CGRB:
+    TGT = (rB << 4) | (rA)
+    PC += signed(TGT)
+```
+
+## JLE
+```
+if FLAGS.CEB and FLAGS.CLSB:
+    TGT = (rB << 4) | (rA)
+    PC += signed(TGT)
+```
+
+## IN
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+PMIO = ?
+if MIB_AccessWidth == (32 or default):
+    PMIO = PMIO32
+elif MIB_AccessWidth == 16:
+    PMIO = PMIO16
+elif MIB_AccessWidth == 8:
+    PMIO = PMIO8
+
+reg[rB] = PMIO[reg[rA]]
+```
+
+## OUT
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+PMIO = ?
+if MIB_AccessWidth == (32 or default):
+    PMIO = PMIO32
+elif MIB_AccessWidth == 16:
+    PMIO = PMIO16
+elif MIB_AccessWidth == 8:
+    PMIO = PMIO8
+
+PMIO[reg[rB]] = reg[rA]
+```
+
+## XCHG
+```
+TMP = reg[rA]
+reg[rA] = reg[rB]
+reg[rB] = TMP
+```
+
+## STM
+```
+mem = ?
+if MIB_AccessWidth == (32 or default):
+    mem = mem32
+elif MIB_AccessWidth == 16:
+    mem = mem16
+elif MIB_AccessWidth == 8:
+    mem = mem8
+
+mem[reg[rB]] = reg[rA]
+```
+
+## SLL
+```
+reg[rB] = reg[rB] << rA
+```
+
+## SRL
+```
+reg[rB] = reg[rB] >> rA
+```
+
+## SRA
+```
+reg[rB] = unsigned(signed(reg[rB]) >> rA)
+```
+
+## SEXTB
+```
+reg[rA] = propagate(reg[rA][7], [31..8])
+```
+
+## SEXTH
+```
+reg[rA] = propagate(reg[rA][15], [31..16])
+```
+
+## JMPR
+```
+PC = reg[rA]
+```
+
+## JALR
+```
+LR = PC
+PC = reg[rA]
+```
+
+## INT
+```
+request reg[rA], 0
+```
+
+## MTCR0
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+if writable(cr0, reg[rA]):
+    cr0 = reg[rA]
+else:
+    request InvalidCR0Value, 0
+```
+
+## MFCR0
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+reg[rA] = cr0
+```
+
+## MFSSP
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+reg[rA] = SSP
+```
+
+## MFEXCI
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+reg[rA] = EXCI
+```
+
+## MFHI
+```
+reg[rA] = HI
+```
+
+## MTHI
+```
+HI = reg[rA]
+```
+
+## MFLO
+```
+reg[rA] = LO
+```
+
+## MTLO
+```
+LO = reg[rA]
+```
+
+## MTKSP
+```
+KSP = reg[rA]
+```
+
+## CPUID
+```
+CPUID = CPUID_Compute(reg[rA])
+reg[rA] = CPUID
+```
+
+## EI
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+CR0.IB = 1
+```
+
+## DI
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+CR0.IB = 0
+```
+
+## IRET
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+PC = SPC
+R15 = SSP
+EXCI[10] = 0
+EXCI[31..16] = 0
+CR0.IB = 0
+```
+
+## RET
+```
+PC = LR
+```
+
+## HALT
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+NOP
+```
+
+## NOP
+```
+NOP
+```
+
+## MODINSBHV
+See reference emulator SSREMU and MODINSBHV section in the SPEC.
+
+## NOT
+```
+reg[rB] = flip(reg[rA])
+```
+
+## NEG
+```
+reg[rB] = flip(reg[rA]) + 1
+```
+
+## MUL
+```
+RES64 = reg[rB] * reg[rA]
+HI = RES64[63..32]
+LO = RES64[31..0]
+```
+
+## DIV, DIVU
+Coming soon
+
+## CLZ
+```
+reg[rB] = CLZ(reg[rA])
+```
+
+## POPCNT
+```
+reg[rB] = POPCNT(reg[rA])
+```
+
+## SLLV
+```
+reg[rB] = reg[rB] << reg[rA][4..0]
+```
+
+## SRLV
+```
+reg[rB] = reg[rB] >> reg[rA][4..0]
+```
+
+## SRAV
+```
+reg[rB] = unsigned(signed(reg[rB]) >> reg[rA][4..0])
+```
+
+## MTFLAGS
+```
+reg[rA][7..0] = FLAGS
+```
+
+## MFFLAGS
+```
+FLAGS = reg[rA]
+```
+
+## MTLR
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+LR = reg[rA]
+```
+
+## MFLR
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+reg[rA] = LR
+```
+
+## MTSPC
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+SPC = reg[rA]
+```
+
+## MFSPC
+```
+if not (CR0.PLB == 0):
+    request InsufficientPrivileges, 0
+
+reg[rA] = SPC
+```
+
+## ZEXTB
+```
+reg[rA][31::8] = 0
+```
+
+## ZEXTH
+```
+reg[rA][31::16] = 0
+```
 
 # MODINSBHV
 > [!NOTE]
@@ -304,7 +691,9 @@ strlen_exit:
     ret
 
 _entry:
-    cpuid %r0 ; for the trolls
+    ei
+    di
+    cpuid %r0
     subi %sp, $128
     ldm %r1, [%sp, $0]
     jal ^strlen
@@ -313,3 +702,17 @@ hang:
     halt
     jmp ^hang
 ```
+
+## ABI
+
+|Register|Alias|Usage|
+|--------|-----|-----|
+|R1..R6|A0..A5|Integer Arguments|
+|R6|VRET|32-bit Value Returned|
+|R5:R6|N/A|64-bit Value Returned (R6 low, R5 high)|
+|R7..R10|T0..T3|Callee Unsaved (Temporaries)|
+|R11..R14|S0..S3|Callee Saved|
+|R15|SP|Stack Pointer|
+
+> [!NOTE]
+> The stack is software-managed, but R15 is the conventional stack pointer.
