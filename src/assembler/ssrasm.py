@@ -11,6 +11,7 @@ except ImportError:
 
 eval_safe_globals = {"__builtins__": {}}
 optimization_level = 0
+allow_unimplemented = False
 
 mib_access_widths = {
     None: 4,
@@ -164,6 +165,11 @@ UNOPTIMIZABLE_INSTRUCTIONS = [
         "jalr"
 ]
 
+EMU_UNIMPLEMENTED_INSTRUCTIONS = [
+        "div",
+        "divu"
+]
+
 PSEUDO_INSTRUCTIONS = {
         'mov': [-1, 2, 2],
         'clr': [-1, 2],
@@ -287,19 +293,20 @@ class Lexer:
     def is_tok_chr(c: str) -> bool:
         return c.isalnum() or c in ["%", "$", "^", "#", ":", "_", ".", '"']
 
+    def strip_line(raw_line: str) -> str:
+        line = ""
+        for c in raw_line:
+            if c == ';':
+                break
+            line += c
+        return line.strip()
+
     def lex(code: str, print_out=False) -> list[Token]:
-        def strip_line(raw_line: str) -> str:
-            line = ""
-            for c in raw_line:
-                if c == ';':
-                    break
-                line += c
-            return line.strip()
 
         tokens = []
         line_number = 1
         for raw_line in code.splitlines():
-            line = strip_line(raw_line)
+            line = Lexer.strip_line(raw_line)
             i = 0
             while i < len(line):
                 c = line[i]
@@ -791,20 +798,22 @@ class Assembler:
 
     def assemble(self) -> list[int]:
         # FIXME: Causes error
-        if "_entry" in self.emitted_instructions and False:
-            self.emitted_instructions["__nolabel__"].append(Instruction(
-                [],
-                "jmp",
-                [
-                    Instruction.Argument(Instruction.Argument.IMM_UNRESOLVED, "_entry")
-                ]
-            ))
+        # if "_entry" in self.emitted_instructions and False:
+        #     self.emitted_instructions["__nolabel__"].append(Instruction(
+        #         [],
+        #         "jmp",
+        #         [
+        #             Instruction.Argument(Instruction.Argument.IMM_UNRESOLVED, "_entry")
+        #         ]
+        #     ))
         label_offsets = {}
         accum_label_offset = 0
         origin_pass1 = 0x1000
         origin_encountered = False
         codetype_encountered = False
+        target_encountered = False
         privileged = False
+        target_emulator = False
         for label, code in self.emitted_instructions.items():
             label_offsets[label] = accum_label_offset
             for elm in code:
@@ -911,11 +920,26 @@ class Assembler:
                             else:
                                 error(elm.tokens[1], f"expected either 'kernel' or 'privileged' or 'usermode' or 'unprivileged' got '{elm.tokens[1].content()}'")
                             codetype_encountered = True
+                        case ".target":
+                            expect_args(1)
+                            expect_arg(0, [Token.IDENTIFIER])
+
+                            if target_encountered:
+                                error(elm.tokens[0], "target redeclared")
+                            if elm.tokens[1].content() in ["silicon", "hardware"]:
+                                target_emulator = False
+                            elif elm.tokens[1].content() in ["emulator", "emulated"]:
+                                target_emulator = True
+                            else:
+                                error(elm.tokens[1], f"expected either 'silicon' or 'hardware' or 'emulator' or 'emulated' got '{elm.tokens[1].content()}'")
+                            target_encountered = True
                         case _:
                             error(elm.tokens[0], "unrecognized directive")
                     continue
                 if elm.opcode in PRIVILEGED_INSTRUCTIONS and not privileged:
                     error(elm.tokens[0], "usage of privileged instructions is not allowed in usermode", "switch to privileged code with .codetype kernel")
+                if elm.opcode in EMU_UNIMPLEMENTED_INSTRUCTIONS and target_emulator and not allow_unimplemented:
+                    error(elm.tokens[0], "usage of unimplemented instructions in emulator is not allowed", "use --allow-unimplemented or remove usage or change .target")
                 accum_label_offset += 1
                 # MIB "prefix" is a separate instruction
                 if elm.mib_prefix is not None:
@@ -1056,8 +1080,10 @@ class Optimizer:
                         continue
 
                 if len(instr.args) >= 2:
+                    # Remove Add/Subtract with Immediate 0
                     if instr.opcode in ["addi", "subi"] and instr.args[1].type_ == Instruction.Argument.IMMEDIATE and is_constant_expression(instr.args[1].value) and eval(instr.args[1].value, eval_safe_globals) == 0:
                         continue
+                    # Replace li %reg, $0 with mov %reg, %r0
                     elif instr.opcode in ["li"]:
                         try:
                             if int(instr.args[1].value) == 0:
@@ -1068,11 +1094,18 @@ class Optimizer:
                         except ValueError:
                             output[label].append(instr)
                             continue
+                    # Remove division by %r0 (known zero value)
+                    elif instr.opcode in ["div", "divu"] and optimization_level >= 2:
+                        if instr.args[1].type_ == Instruction.Argument.REGISTER and int(instr.args[1].value) == 0:
+                            stats.removed_instructions += 1
+                            continue
 
+                # Merge pops into 16 LDM chunks + ADDI
                 if instr.opcode == "pop":
                     if len(instr.args) < 1:
                         output[label].append(instr)
                         continue
+                    # uhh waht does this do
                     if instr.args[0].type_ == Instruction.Argument.REGISTER and int(instr.args[0].value) == 0:
                         output[label].append(Instruction([0, 0, 0], "addi", [
                             Instruction.Argument(Instruction.Argument.REGISTER, REGISTER_ALIAS_MAP["%sp"]),
@@ -1080,10 +1113,12 @@ class Optimizer:
                         ]))
                         stats.replaced_instructions += 1
                         continue
+                    # Merge POPs into chunks of 16 LDMs + 1 ADDI
                     j = i
                     while j < len(code) and (j - i) <= 15:
                         if not isinstance(code[j], Instruction):
                             break
+                        # Ensure chained pop, and MIB prefix is the same
                         if code[j].opcode != "pop" or code[j].mib_prefix != instr.mib_prefix:
                             break
                         if len(instr.args) < 1:
@@ -1102,6 +1137,7 @@ class Optimizer:
                     idx = j
                     continue
 
+                # Remove paired push %reg, pop %reg
                 if i + 1 < len(code):
                     next_instr = code[i + 1]
                     if not isinstance(next_instr, Instruction):
@@ -1132,17 +1168,38 @@ class Optimizer:
                             idx += 1
                             continue
                 output[label].append(instr)
-            # for idx, replace_with in replace_indices.items():
-            #     self.emitted_instructions[label][idx] = replace_with
-            # for i in sorted(deletion_indices, reverse=True):
-            #     del self.emitted_instructions[label][i]
-            # deletion_indices = []
-            # for i, item in enumerate(self.emitted_instructions[label]):
-            #     if item == -1:
-            #         deletion_indices.append(i)
-            # for i in sorted(deletion_indices, reverse=True):
-            #     del self.emitted_instructions[label][i]
         return output, stats
+
+
+class Preprocessor:
+    def preprocess(code: str) -> str:
+        defines = {}
+        new_code = ""
+        line_num = 1
+        for raw_line in code.splitlines():
+            line = Lexer.strip_line(raw_line)
+            if not line.startswith(".define"):
+                line_num += 1
+                new_code += raw_line + "\n"
+                continue
+            new_code += "; Preprocessor Consumed\n"
+            parts = line[len(".define "):].split(",")
+            for i, _ in enumerate(parts):
+                parts[i] = parts[i].strip()
+            if len(parts) != 2:
+                print(f"{file_name}:{line_num}:error: preprocessor: expected 2 arguments to .define")
+                exit(1)
+            if parts[0] == "":
+                print(f"{file_name}:{line_num}:error: preprocessor: expected key to not be empty")
+                exit(1)
+            if parts[0] in defines:
+                print(f"{file_name}:{line_num}:error: preprocessor: key already defined with value")
+                exit(1)
+            defines[parts[0]] = parts[1]
+            line_num += 1
+        for k, v in defines.items():
+            new_code = new_code.replace(k, v)
+        return new_code
 
 # WARNING: AI Code Start
 
@@ -1249,7 +1306,8 @@ def main() -> int:
     ap.add_argument('-p', '--print-debug', help="print debug info", action="store_true")
     ap.add_argument('-q', '--quiet', help="skip printing information about binary", action="store_true")
     ap.add_argument('-d', '--disassemble', help='Diassembles input file', action="store_true")
-    ap.add_argument('-O', '--optimization', help="Optimization Level", default="0")
+    ap.add_argument('-O', help="Optimization Level", default="0")
+    ap.add_argument('--allow-unimplemented', help="Allow unimplemented instructions in target emulator", action="store_true")
     args = ap.parse_args()
 
     if not args.input:
@@ -1272,11 +1330,11 @@ def main() -> int:
         print("\n".join(Disassembler.disassemble(p.read_bytes())))
         return 0
 
-    if args.optimization:
+    if args.O:
         msg = "error: invalid integer value for --optimization / -O (minimum 0, maximum 2)"
         try:
             global optimization_level
-            optimization_level = int(args.optimization)
+            optimization_level = int(args.O)
             if optimization_level < 0 or optimization_level > 2:
                 print(msg)
                 return -1
@@ -1288,6 +1346,10 @@ def main() -> int:
             print(f"{colorama.Fore.YELLOW}{colorama.Style.BRIGHT}WARNING: {colorama.Style.RESET_ALL}", end="")
             print("Optimizations are an EXPERIMENTAL feature, code may assemble incorrectly")
 
+    if args.allow_unimplemented:
+        global allow_unimplemented
+        allow_unimplemented = True
+
     code: str
     with open(args.input, "r") as f:
         code = f.read().strip()
@@ -1295,6 +1357,7 @@ def main() -> int:
     global file_name
     file_name = Path(args.input).name
 
+    code = Preprocessor.preprocess(code)
     tokens = Lexer.lex(code, args.print_debug)
     parser = Parser(tokens, args.print_debug)
     instructions = parser.parse()

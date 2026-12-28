@@ -13,6 +13,7 @@ namespace ssr::hw {
         , memory_sz(sz)
     {
         memory_controller.init(sz);
+        disk_controller.init({});
 
         // Memory Controller
         pmio_read32_map[port::dram_access] = [&]() -> u32 {
@@ -394,7 +395,6 @@ FLAGS: {:08b}
         //
         // Bits 0, 1: No need for verification of values, not mutually
         // exclusive with any other bits
-        
         return true;
     }
 

@@ -1,7 +1,9 @@
-.codetype privileged
+.codetype kernel
+.target ?
 
 _entry:
-    pop %r0
+    div %r1, %r0
+    divu %r1, %r0
 
 exit:
     li %r1, $0xFF ; vPort EMUSIG

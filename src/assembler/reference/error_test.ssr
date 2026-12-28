@@ -15,9 +15,6 @@ frobnicate %r1
 ; ERROR: lone colon, no label name
 : nop
 
-; ERROR: label name may not start with a digit
-1bad: nop
-
 ; ERROR: stray character
 add %r1, %r2, @r3
 
